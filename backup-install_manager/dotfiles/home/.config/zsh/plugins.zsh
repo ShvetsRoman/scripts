@@ -37,7 +37,7 @@ fi
 # Vim-керування командним рядком та індикатор режиму.
 # ============================================================
 
-UP_VIM_MODE=true
+UP_VIM_MODE=false
 if [[ "$UP_VIM_MODE" == "true" && -r "$ZSH_CONFIG_DIR/plugins/zsh-vim-mode/zsh-vim-mode.plugin.zsh" ]]; then
 
     KEYTIMEOUT=30

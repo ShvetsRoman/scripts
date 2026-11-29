@@ -175,7 +175,9 @@ return {
 				if args.bang then
 					vim.b.disable_autoformat = true
 
-					vim.notify("Автоформатування вимкнено для поточного буфера")
+					vim.notify(
+						"Автоформатування вимкнено для поточного буфера"
+					)
 				else
 					vim.g.disable_autoformat = true
 

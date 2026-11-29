@@ -1,16 +1,16 @@
 [[plugin.deps]]
 use = "yazi-rs/plugins:full-border"
-rev = "f703392"
-hash = "f281261ff04ad7ec867c3f802a50835f"
+rev = "1ef5fe0"
+hash = "17ebde15c4349f90aedbc45984b98db2"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:jump-to-char"
-rev = "f703392"
+rev = "1ef5fe0"
 hash = "7a4b4237223aaa94e589d1c01a23542a"
 
 [[plugin.deps]]
 use = "yazi-rs/plugins:chmod"
-rev = "f703392"
+rev = "1ef5fe0"
 hash = "87472b05a8c420100f6a2b9cde1e7746"
 
 [[plugin.deps]]
@@ -25,5 +25,5 @@ hash = "41dc37a724b2afd21da4f1ea6c1182d8"
 
 [[flavor.deps]]
 use = "AdithyanA2005/nord"
-rev = "34970be"
-hash = "6e1d257f00b540acbeb194082ce073c2"
+rev = "5bafa82"
+hash = "5b64f098ab4b867de90561685c8f9b32"

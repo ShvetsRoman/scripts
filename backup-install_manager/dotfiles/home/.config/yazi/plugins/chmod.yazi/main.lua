@@ -12,12 +12,12 @@ local selected_or_hovered = ya.sync(function()
 end)
 
 local function fail(s, ...)
-	ya.notify {
+	ya.notify({
 		title = "Chmod",
 		content = string.format(s, ...),
 		level = "error",
 		timeout = 5,
-	}
+	})
 end
 
 local function report(urls)
@@ -42,13 +42,13 @@ return {
 
 		local urls, paths = selected_or_hovered()
 		if #paths == 0 then
-			return ya.notify { title = "Chmod", content = "No file selected", level = "warn", timeout = 5 }
+			return ya.notify({ title = "Chmod", content = "No file selected", level = "warn", timeout = 5 })
 		end
 
-		local value, event = ya.input {
+		local value, event = ya.input({
 			title = "Chmod:",
 			pos = { "top-center", y = 3, w = 40 },
-		}
+		})
 		if event ~= 1 then
 			return
 		end

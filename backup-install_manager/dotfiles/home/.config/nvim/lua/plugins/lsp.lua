@@ -83,15 +83,30 @@ return {
 					map("n", "gD", vim.lsp.buf.declaration, "LSP: Перейти до оголошення")
 					map("n", "gr", vim.lsp.buf.references, "LSP: Знайти використання")
 					map("n", "gi", vim.lsp.buf.implementation, "LSP: Перейти до реалізації")
-					map("n", "gt", vim.lsp.buf.type_definition, "LSP: Перейти до визначення типу")
+					map(
+						"n",
+						"gt",
+						vim.lsp.buf.type_definition,
+						"LSP: Перейти до визначення типу"
+					)
 					map("n", "K", vim.lsp.buf.hover, "LSP: Показати документацію")
 					-- Ctrl+K у режимі Insert належить Blink.cmp.
 					-- Для ручного виклику LSP Signature Help використовуємо Space lk у Normal.
-					map("n", "<leader>lk", vim.lsp.buf.signature_help, "LSP: Показати сигнатуру функції")
+					map(
+						"n",
+						"<leader>lk",
+						vim.lsp.buf.signature_help,
+						"LSP: Показати сигнатуру функції"
+					)
 					map({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, "LSP: Дії з кодом")
 					map("n", "<leader>rn", vim.lsp.buf.rename, "LSP: Перейменувати символ")
 					map("n", "<leader>ls", vim.lsp.buf.document_symbol, "LSP: Символи документа")
-					map("n", "<leader>lS", vim.lsp.buf.workspace_symbol, "LSP: Символи робочого простору")
+					map(
+						"n",
+						"<leader>lS",
+						vim.lsp.buf.workspace_symbol,
+						"LSP: Символи робочого простору"
+					)
 					map("n", "<leader>ld", vim.diagnostic.open_float, "LSP: Показати діагностику")
 					map("n", "<leader>lq", vim.diagnostic.setloclist, "LSP: Список діагностики")
 					map("n", "]d", function()
