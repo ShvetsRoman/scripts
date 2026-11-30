@@ -8,6 +8,12 @@ map("n", "H", "0", { desc = "Перейти на початок рядка" })
 
 map("n", "<leader>a", "GVgg", { desc = "Виділити весь текст в файлі" })
 
+map("n", "<leader>E", function()
+	Snacks.explorer({
+		cwd = vim.fn.expand("~"),
+	})
+end, { desc = "Провідник файлів з home" })
+
 map(
 	"n",
 	"<leader>X",
@@ -37,10 +43,6 @@ map({ "n", "i", "v" }, "<C-s>", "<cmd> :w <CR>", { desc = "Зберегти фа
 
 map("n", "<S-CR>", "O<ESC>", { desc = "Додати порожній рядок вище" })
 map("n", "<CR>", "o<ESC>", { desc = "Додати порожній рядок нижче" })
-
-map("n", "<F2>", function()
-	Snacks.explorer()
-end, { desc = "Файловий менеджер" })
 
 map("n", "<F4>", ":%s///gc<LEFT><LEFT><LEFT><LEFT>", { desc = "Пошук та заміна" })
 map("i", "<F4>", "<ESC>:%s///gc<LEFT><LEFT><LEFT><LEFT>", { desc = "Пошук та заміна" })

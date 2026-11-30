@@ -44,14 +44,14 @@ return {
 				display = {
 					mode = {
 						"background",
-						"virtualtext",
+						-- "virtualtext",
 					},
 
-					virtualtext = {
-						char = "■",
-						position = "after",
-						hl_mode = "foreground",
-					},
+					-- virtualtext = {
+					-- 	char = "■",
+					-- 	position = "after",
+					-- 	hl_mode = "foreground",
+					-- },
 				},
 			},
 		},
