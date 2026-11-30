@@ -29,8 +29,8 @@ usage() {
   --enable-cron         Установити щоденний backup і ротацію логів (root)
   --enable-fail2ban     Установити захист SSH і входу WordPress (root)
   --manage-firewall     Відхилено: firewall налаштуйте окремо на хості
-  --init-proxy          Створити або оновити central Traefik (потрібен --dir)
-  --no-traefik          Приєднати сайт до вже наявного central proxy
+  --init-proxy          Створити central Traefik (потрібні --site, --dir, --domain, --email)
+  --no-traefik          Приєднати Internet-сайт до вже наявного central proxy
   --no-start            Створити та перевірити конфігурацію без запуску сервісів
   --force               Дозволити змінити режим або домен наявного сайта
   -h, --help            Показати цю довідку

@@ -33,7 +33,7 @@ logs-nginx: ## Переглядати логи Nginx
 logs-wordpress: ## Переглядати логи PHP-FPM
 	$(COMPOSE) logs -f --tail=100 wordpress
 
-logs-db: ## Переглядати логи MySQL
+logs-db: ## Переглядати логи бази даних
 	$(COMPOSE) logs -f --tail=100 db
 
 logs-redis: ## Переглядати логи Redis (лише з --enable-redis)

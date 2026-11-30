@@ -30,7 +30,7 @@ if [[ "$backup_name" == *.tar.gz ]]; then
     temporary_sql="$restore_dir/database.sql"
     docker compose stop nginx wordpress
     docker compose exec -T db sh -c \
-        'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"' < "$temporary_sql"
+        'MYSQL_PWD="$MYSQL_PASSWORD" mariadb -u"$MYSQL_USER" "$MYSQL_DATABASE"' < "$temporary_sql"
     rm -rf -- "$SITE_DIR/data/wordpress"
     cp -a -- "$restore_dir/data/wordpress" "$SITE_DIR/data/wordpress"
     docker compose up -d --wait
@@ -46,7 +46,7 @@ else
     gzip -dc -- "$backup_file" > "$temporary_sql"
     chmod 0600 "$temporary_sql"
     docker compose exec -T db sh -c \
-        'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"' < "$temporary_sql"
+        'MYSQL_PWD="$MYSQL_PASSWORD" mariadb -u"$MYSQL_USER" "$MYSQL_DATABASE"' < "$temporary_sql"
     rm -f -- "$temporary_sql"
     trap - EXIT
     printf 'Базу відновлено з %s\n' "$backup_file"

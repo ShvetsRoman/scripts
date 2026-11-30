@@ -172,7 +172,7 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
-  # MySQL доступний тільки у backend-мережі; його дані зберігаються на диску хоста.
+  # MariaDB доступний тільки у backend-мережі; його дані зберігаються на диску хоста.
   db:
     image: "${MYSQL_IMAGE}"
     restart: unless-stopped
@@ -189,7 +189,7 @@ services:
       - ./data/mysql:/var/lib/mysql
     networks: [backend]
     healthcheck:
-      test: [CMD-SHELL, 'MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysqladmin ping -h 127.0.0.1 -uroot --silent']
+      test: [CMD-SHELL, 'MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mariadb-admin ping -h 127.0.0.1 -uroot --silent']
       interval: 10s
       timeout: 5s
       retries: 10

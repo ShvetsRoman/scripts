@@ -44,15 +44,10 @@ install_fail2ban_config() {
     [[ -d /etc/fail2ban/filter.d && -d /etc/fail2ban/jail.d ]] || die "Не знайдено каталоги конфігурації Fail2ban"
     local filter_file="/etc/fail2ban/filter.d/wordpress-stack-${PROJECT_NAME}.conf"
     local jail_file="/etc/fail2ban/jail.d/wordpress-stack-${PROJECT_NAME}.conf"
-    local filter_temp jail_temp
-    filter_temp="$(mktemp /tmp/wordpress-fail2ban-filter.XXXXXX)"
+    local jail_temp
+    [[ -f "$ROOT/templates/fail2ban/filter.conf" ]] || die "Не знайдено шаблон фільтра Fail2ban"
     jail_temp="$(mktemp /tmp/wordpress-fail2ban-jail.XXXXXX)"
-    trap 'rm -f -- "$filter_temp" "$jail_temp"' RETURN
-    cat > "$filter_temp" <<'EOF'
-[Definition]
-failregex = ^<HOST> - .* "POST /wp-login\.php(?:\?[^ ]*)? HTTP/\d(?:\.\d)?" 429 .*$
-ignoreregex =
-EOF
+    trap 'rm -f -- "$jail_temp"' RETURN
     cat > "$jail_temp" <<EOF
 [sshd]
 enabled = true
@@ -66,10 +61,10 @@ maxretry = 5
 findtime = 10m
 bantime = 1h
 EOF
-    run_privileged install -m 0644 -o root -g root "$filter_temp" "$filter_file"
+    run_privileged install -m 0644 -o root -g root "$ROOT/templates/fail2ban/filter.conf" "$filter_file"
     run_privileged install -m 0644 -o root -g root "$jail_temp" "$jail_file"
     trap - RETURN
-    rm -f -- "$filter_temp" "$jail_temp"
+    rm -f -- "$jail_temp"
     run_privileged fail2ban-client -t || die "Fail2ban відхилив конфігурацію; службу не перезапустили"
     run_privileged systemctl enable --now fail2ban
     run_privileged fail2ban-client reload

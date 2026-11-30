@@ -31,25 +31,40 @@ bash -Eeuo pipefail -c '
 help_output="$(bash "$INSTALLER" --help)"
 grep -q -- '--mode lan|internet' <<< "$help_output"
 grep -q -- '--site НАЗВА' <<< "$help_output"
-if bash "$INSTALLER" --site site-test-1 --no-start >/dev/null 2>&1; then
+if bash "$INSTALLER" --site templates --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: запуск без --mode прийнято' >&2; exit 1
 fi
 if bash "$INSTALLER" --mode lan --site '../bad' --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: некоректна назва сайта прийнята' >&2; exit 1
 fi
-if bash "$INSTALLER" --mode internet --site site-test-1 --domain invalid --email x@example.com --no-start >/dev/null 2>&1; then
+if bash "$INSTALLER" --mode internet --site templates --domain invalid --email x@example.com --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: некоректний Internet-домен прийнято' >&2; exit 1
 fi
-if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --manage-firewall --no-start >/dev/null 2>&1; then
+if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --manage-firewall --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: небезпечне автоматичне керування firewall прийнято' >&2; exit 1
 fi
 
-# Створюємо LAN-сайт у тимчасовій домашній теці й перевіряємо результати.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --no-start >/dev/null
-SITE_DIR="$TEMP_HOME/site-test-1"
+# Спільні типові значення мають лишатися в defaults.conf, а не лише в шаблоні сайту.
+for key in MYSQL_IMAGE NGINX_IMAGE WORDPRESS_IMAGE BACKUP_RETENTION_DAYS FRONTEND_SUBNET; do
+    grep -q "^${key}=" "$ROOT/configs/defaults/defaults.conf" || {
+        echo "ПОМИЛКА: $key відсутній у configs/defaults/defaults.conf" >&2; exit 1;
+    }
+done
+
+# Основні сценарії використовують configs/sites/templates.conf, тож перевіряють і сам шаблон.
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start >/dev/null
+SITE_DIR="$TEMP_HOME/templates"
 [[ -f "$SITE_DIR/.env" && "$(stat -c '%a' "$SITE_DIR/.env")" == 600 ]]
 [[ -f "$SITE_DIR/compose.yml" && -f "$SITE_DIR/config/nginx/security-headers.conf" ]]
 [[ -f "$SITE_DIR/scripts/restore.sh" && -f "$SITE_DIR/scripts/healthcheck.sh" ]]
+[[ -f "$SITE_DIR/scripts/wp-install.sh" ]]
+grep -q '^MYSQL_IMAGE=mariadb:11.4$' "$SITE_DIR/.env"
+# Підготовка до БД має використовувати PHP-драйвер mysqli, а не консольний клієнт WP-CLI.
+grep -q 'mysqli_connect' "$SITE_DIR/scripts/wp-install.sh"
+if grep -q 'wp db check' "$SITE_DIR/scripts/wp-install.sh"; then
+    echo 'ПОМИЛКА: підготовка БД має використовувати mysqli, а не консольний клієнт WP-CLI' >&2
+    exit 1
+fi
 grep -q '^NGINX_HOST_PORT=80$' "$SITE_DIR/.env"
 grep -q '^DEPLOY_MODE=lan$' "$SITE_DIR/.env"
 grep -q '^WORDPRESS_DB_HOST=db$' "$SITE_DIR/.env"
@@ -60,7 +75,7 @@ fi
 [[ "$(grep -c '^COMPOSE_PROFILES=' "$SITE_DIR/.env")" == 1 ]]
 
 # Назва WordPress з пробілами/спецсимволами має лишатися одним env-значенням.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --title 'Домашній сайт: тест $1 "реліз"' \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --title 'Домашній сайт: тест $1 "реліз"' \
     --no-start --dir "$TEMP_HOME/title-test" >/dev/null
 TITLE_DIR="$TEMP_HOME/title-test"
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
@@ -70,7 +85,7 @@ title_env_line="$(sed -n 's/^SITE_TITLE=//p' "$TITLE_DIR/.env")"
 [[ "$title_env_line" == *'Домашній сайт: тест'* && "$title_env_line" == *'реліз'* && "$title_env_line" == *'"' ]]
 
 # Пароль адміністратора з доларом зберігається та читається без втрати символів.
-printf '%s\n' "Pass-Word_2026!with\$special" | HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 \
+printf '%s\n' "Pass-Word_2026!with\$special" | HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates \
     --wp-password-stdin --no-start --dir "$TEMP_HOME/password-test" >/dev/null
 PASSWORD_DIR="$TEMP_HOME/password-test"
 grep -q '^INSTALL_UPDATE_ADMIN_PASSWORD=true$' "$PASSWORD_DIR/.env"
@@ -80,17 +95,17 @@ password_line="$(sed -n 's/^WP_ADMIN_PASSWORD=//p' "$PASSWORD_DIR/.env")"
 
 # Спецсимволи у назві сайта коректно читаються при повторному запуску.
 TITLE_PASSWORD="$(sed -n 's/^WP_ADMIN_PASSWORD=//p' "$TITLE_DIR/.env")"
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --no-start --dir "$TITLE_DIR" >/dev/null
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start --dir "$TITLE_DIR" >/dev/null
 grep -Fq "WP_ADMIN_PASSWORD=$TITLE_PASSWORD" "$TITLE_DIR/.env"
 PASSWORD_FROM_ENV="$(bash -Eeuo pipefail -c 'source "$1/lib/common.sh"; read_env_value "$2" WP_ADMIN_PASSWORD' _ "$ROOT" "$PASSWORD_DIR/.env")"
 [[ "$PASSWORD_FROM_ENV" == "Pass-Word_2026!with\$special" ]]
 
 # Небезпечний шлях або конфігурація не повинні створювати каталог призначення.
-if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --no-start --dir / >/dev/null 2>&1; then
+if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start --dir / >/dev/null 2>&1; then
     echo 'ПОМИЛКА: кореневий каталог прийнято як каталог інсталяції' >&2; exit 1
 fi
 [[ ! -f /compose.yml ]]
-if printf 'short\n' | HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 \
+if printf 'short\n' | HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates \
     --wp-password-stdin --no-start --dir "$TEMP_HOME/password-short" >/dev/null 2>&1; then
     echo 'ПОМИЛКА: слабкий заданий пароль прийнято' >&2; exit 1
 fi
@@ -98,37 +113,37 @@ fi
 # Повторний запуск зберігає ідентифікатор проєкту, секрети та значення назви.
 old_project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$SITE_DIR/.env")"
 old_password="$(sed -n 's/^MYSQL_PASSWORD=//p' "$SITE_DIR/.env")"
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-1 --no-start >/dev/null
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start >/dev/null
 [[ "$old_password" == "$(sed -n 's/^MYSQL_PASSWORD=//p' "$SITE_DIR/.env")" ]]
 [[ "$old_project" == "$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$SITE_DIR/.env")" ]]
 
 # Перемикання LAN/Internet не допускається без --force.
-if HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-1 --domain site.example.com \
+if HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates --domain site.example.com \
     --email admin@example.com --no-start --dir "$SITE_DIR" >/dev/null 2>&1; then
     echo 'ПОМИЛКА: зміну режиму без --force прийнято' >&2; exit 1
 fi
 
 # Redis додається лише за явним прапорцем і зберігає пароль після повторного запуску.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-2 --enable-redis --no-start >/dev/null
-REDIS_DIR="$TEMP_HOME/site-test-2"
+REDIS_DIR="$TEMP_HOME/redis-site"
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --enable-redis --no-start --dir "$REDIS_DIR" >/dev/null
 grep -q '^COMPOSE_PROFILES=redis$' "$REDIS_DIR/.env"
 grep -q '^WORDPRESS_REDIS_HOST=redis$' "$REDIS_DIR/.env"
 redis_env_password="$(sed -n 's/^REDIS_PASSWORD=//p' "$REDIS_DIR/.env")"
 redis_wp_password="$(sed -n 's/^WORDPRESS_REDIS_PASSWORD=//p' "$REDIS_DIR/.env")"
 [[ "$redis_env_password" == "$redis_wp_password" ]]
 redis_password="$(sed -n 's/^REDIS_PASSWORD=//p' "$REDIS_DIR/.env")"
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-2 --enable-redis --no-start >/dev/null
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --enable-redis --no-start --dir "$REDIS_DIR" >/dev/null
 [[ "$redis_password" == "$(sed -n 's/^REDIS_PASSWORD=//p' "$REDIS_DIR/.env")" ]]
 # Порт LAN можна змінити без редагування шаблонів і зберігається при повторі.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-2 --enable-redis --nginx-port 8088 --no-start >/dev/null
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --enable-redis --nginx-port 8088 --no-start --dir "$REDIS_DIR" >/dev/null
 grep -q '^NGINX_HOST_PORT=8088$' "$REDIS_DIR/.env"
 grep -q '8088:80' "$REDIS_DIR/compose.override.yml"
-if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site site-test-2 --nginx-port 70000 --no-start >/dev/null 2>&1; then
+if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --nginx-port 70000 --no-start --dir "$REDIS_DIR" >/dev/null 2>&1; then
     echo 'ПОМИЛКА: некоректний NGINX_HOST_PORT прийнято' >&2; exit 1
 fi
 
 # Перевіряємо Internet, ACME staging та власні Traefik labels.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-1 \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain example.com --email admin@example.com --staging --no-start --dir "$TEMP_HOME/internet-site" >/dev/null
 INTERNET_DIR="$TEMP_HOME/internet-site"
 grep -q '^ACME_STAGING=true$' "$INTERNET_DIR/.env"
@@ -137,15 +152,18 @@ grep -q 'acme-staging-v02.api.letsencrypt.org' "$INTERNET_DIR/compose.override.y
 grep -q 'Strict-Transport-Security' "$INTERNET_DIR/config/nginx/security-headers.conf"
 
 # Створення central proxy формує лише proxy-файли та залишає ACME storage доступним.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-2 \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain proxy.example.com --email admin@example.com --init-proxy --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
 PROXY_DIR="$TEMP_HOME/wp-proxy"
 [[ -f "$PROXY_DIR/compose.proxy.yml" && -f "$PROXY_DIR/config/traefik/traefik.yml" ]]
+[[ -f "$PROXY_DIR/Makefile" && -f "$PROXY_DIR/README.md" ]]
+grep -q 'compose.proxy.yml' "$PROXY_DIR/Makefile"
+grep -q '^up:' "$PROXY_DIR/Makefile"
 [[ ! -f "$PROXY_DIR/.env" && ! -f "$PROXY_DIR/compose.yml" ]]
 [[ -f "$PROXY_DIR/letsencrypt/acme.json" && "$(stat -c '%a' "$PROXY_DIR/letsencrypt/acme.json")" == 600 ]]
 
 # Перевіряємо staging-конфіг центрального proxy та не перезапускаємо його в --no-start.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-2 \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain proxy-staging.example.com --email admin@example.com --init-proxy --staging --force --no-start --dir "$TEMP_HOME/wp-proxy-staging" >/dev/null
 PROXY_STAGING_DIR="$TEMP_HOME/wp-proxy-staging"
 grep -q 'acme-staging-v02.api.letsencrypt.org' "$PROXY_STAGING_DIR/config/traefik/traefik.yml"
@@ -155,28 +173,39 @@ fi
 
 # Перевіряємо, що central proxy можна оновити без видалення чинних ACME-даних.
 printf 'acme-test-data\n' > "$PROXY_DIR/letsencrypt/acme.json"
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-2 \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain proxy.example.com --email admin@example.com --init-proxy --force --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
 grep -q 'acme-test-data' "$PROXY_DIR/letsencrypt/acme.json"
 
 # Перевіряємо підключення сайта до central proxy без власних опублікованих портів.
-HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site site-test-2 \
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain app.example.com --email admin@example.com --no-traefik --no-start --dir "$TEMP_HOME/attached-site" >/dev/null
 ATTACHED_DIR="$TEMP_HOME/attached-site"
 grep -q 'external: true' "$ATTACHED_DIR/compose.override.yml"
-grep -q 'traefik.http.routers.wp-site-test-2.rule' "$ATTACHED_DIR/compose.override.yml"
+attached_project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$ATTACHED_DIR/.env")"
+grep -q "traefik.http.routers.${attached_project}.rule" "$ATTACHED_DIR/compose.override.yml"
 attached_frontend_subnet="$(sed -n 's/^FRONTEND_SUBNET=//p' "$ATTACHED_DIR/.env")"
 attached_proxy_subnet="$(sed -n 's/^PROXY_SUBNET=//p' "$ATTACHED_DIR/.env")"
 grep -q "set_real_ip_from ${attached_frontend_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q "set_real_ip_from ${attached_proxy_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q 'log_format wordpress' "$ATTACHED_DIR/config/nginx/default.conf"
-# Фільтр Fail2ban шукає саме невдалий 4xx POST login у форматі журналу Nginx.
-FAIL2BAN_FILTER="$TEMP_HOME/fail2ban-filter.conf"
-cat > "$FAIL2BAN_FILTER" <<'EOF'
-[Definition]
-failregex = ^<HOST> - .* "POST /wp-login\.php(?:\?[^ ]*)? HTTP/\d(?:\.\d)?" 4\d\d .*$
-EOF
-grep -q 'POST /wp-login' "$FAIL2BAN_FILTER"
+# Фільтр Fail2ban має шукати саме 429 від rate-limit у форматі журналу Nginx.
+FAIL2BAN_FILTER="$ROOT/templates/fail2ban/filter.conf"
+[[ -f "$FAIL2BAN_FILTER" ]]
+grep -q '^failregex = .*"POST /wp-login' "$FAIL2BAN_FILTER"
+grep -q ' 429 ' "$FAIL2BAN_FILTER"
+if command -v fail2ban-regex >/dev/null 2>&1; then
+    FAIL2BAN_LOG="$TEMP_HOME/fail2ban-access.log"
+    printf '%s\n' \
+        '203.0.113.10 - - [30/Nov/2026:14:00:00 +0200] "POST /wp-login.php HTTP/1.1" 429 123 "-" "curl"' \
+        '203.0.113.11 - - [30/Nov/2026:14:00:01 +0200] "GET / HTTP/1.1" 200 1234 "-" "curl"' \
+        > "$FAIL2BAN_LOG"
+    matched_ips="$(fail2ban-regex "$FAIL2BAN_LOG" "$FAIL2BAN_FILTER" -o ip --print-no-missed)"
+    [[ "$matched_ips" == '203.0.113.10' ]] || {
+        printf 'ПОМИЛКА: фільтр Fail2ban має банити лише 429 POST login, отримано: %s\n' "$matched_ips" >&2
+        exit 1
+    }
+fi
 
 # У разі наявності Docker перевіряємо злиття всіх Compose-варіантів без запуску.
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then

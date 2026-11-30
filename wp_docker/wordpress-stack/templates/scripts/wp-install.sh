@@ -8,11 +8,32 @@ readonly WAIT_ATTEMPTS=60
 readonly WAIT_SECONDS=2
 cd "$SITE_ROOT"
 
-# Даємо MySQL обмежений час на готовність, щоб помилка була зрозумілою.
+# Перевіряємо доступність MariaDB тим самим PHP-драйвером mysqli, який використовує саме
+# WordPress. Консольний клієнт MariaDB в контейнері WP-CLI сумісний із сервером, тому підготовка до бази даних
+# у процесі встановлення використовує mysqli.
+database_is_ready() {
+    # shellcheck disable=SC2016 # PHP-код у php -r не потребує shell-перемінних
+    php -r '
+        mysqli_report(MYSQLI_REPORT_OFF);
+        $host = (string) getenv("WORDPRESS_DB_HOST");
+        $port = null;
+        if (preg_match("/^(.+):([0-9]+)$/", $host, $matches)) {
+            $host = $matches[1];
+            $port = (int) $matches[2];
+        }
+        $link = @mysqli_connect($host, (string) getenv("WORDPRESS_DB_USER"), (string) getenv("WORDPRESS_DB_PASSWORD"), (string) getenv("WORDPRESS_DB_NAME"), $port);
+        if ($link === false) {
+            exit(1);
+        }
+        mysqli_close($link);
+    ' >/dev/null 2>&1
+}
+
+# Даємо MariaDB обмежений час на готовність, щоб помилка була зрозумілою.
 wait_for_database() {
     local attempt
     for ((attempt = 1; attempt <= WAIT_ATTEMPTS; attempt++)); do
-        if wp db check --path="$SITE_ROOT" >/dev/null 2>&1; then return 0; fi
+        if database_is_ready; then return 0; fi
         sleep "$WAIT_SECONDS"
     done
     echo 'База даних не стала доступною за 120 секунд.' >&2

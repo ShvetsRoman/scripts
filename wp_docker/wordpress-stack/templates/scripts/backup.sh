@@ -25,7 +25,7 @@ if [[ "${BACKUP_INCLUDE_FILES:-false}" == true ]]; then
     (
         cd "$SITE_DIR"
         docker compose exec -T db sh -c \
-            'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction --quick --routines --triggers -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
+            'MYSQL_PWD="$MYSQL_PASSWORD" mariadb-dump --single-transaction --quick --routines --triggers --no-tablespaces -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
             > "$work/database.sql"
     )
     [[ -s "$work/database.sql" ]] || { echo 'Не вдалося створити дамп бази даних.' >&2; exit 1; }
@@ -45,7 +45,7 @@ else
     (
         cd "$SITE_DIR"
         docker compose exec -T db sh -c \
-            'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction --quick -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
+            'MYSQL_PWD="$MYSQL_PASSWORD" mariadb-dump --single-transaction --quick --no-tablespaces -u"$MYSQL_USER" "$MYSQL_DATABASE"' \
             | gzip -c > "$temporary"
     )
     [[ -s "$temporary" ]] || { echo 'Не вдалося створити дамп бази даних.' >&2; exit 1; }
