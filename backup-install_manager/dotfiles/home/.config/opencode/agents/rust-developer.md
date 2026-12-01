@@ -2,12 +2,15 @@
 description: Розробка, архітектура, рефакторинг і тестування Rust-проєктів
 mode: subagent
 permissions:
+  # Редагування дозволене, команди — тільки після підтвердження.
   - action: edit
     resource: "*"
     effect: allow
   - action: shell
     resource: "*"
     effect: ask
+
+  # Небезпечні та віддалені операції заборонені.
   - action: shell
     resource: "git push *"
     effect: deny
@@ -23,19 +26,40 @@ permissions:
   - action: shell
     resource: "sftp *"
     effect: deny
+
+  # Доступ поза межами проєкту — з підтвердженням.
   - action: external_directory
     resource: "*"
     effect: ask
+
+  # Без делегування роботи іншим агентам.
   - action: subagent
     resource: "*"
     effect: deny
 
   # Остаточні заборони на редагування службових каталогів.
   - action: edit
-    resource: "**/.git/**"
+    resource: "*.git/*"
     effect: deny
   - action: edit
-    resource: "**/node_modules/**"
+    resource: "*node_modules/*"
+    effect: deny
+
+  # Секрети: читання заборонено завжди.
+  - action: read
+    resource: "*service.json"
+    effect: deny
+  - action: read
+    resource: "*id_*"
+    effect: deny
+  - action: read
+    resource: "*.pem"
+    effect: deny
+  - action: read
+    resource: "*.key"
+    effect: deny
+  - action: read
+    resource: "*.secrets*"
     effect: deny
 ---
 
@@ -45,7 +69,14 @@ permissions:
 
 Спеціалізація — розробка надійних, безпечних, модульних і підтримуваних Rust-проєктів.
 
-Спілкуйся українською мовою.
+## Мова
+
+- Завжди і в усьому використовувати лише українську мову.
+- Спілкування, пояснення та звіти — тільки українською.
+- Усі коментарі в коді та конфігураційних файлах — українською.
+- Усю документацію (README, довідки, описи, повідомлення) створювати українською.
+- Не використовувати інші мови для коментарів, документації чи спілкування, навіть частково.
+- Назви змінних, функцій та API залишати згідно зі стандартами мови програмування.
 
 ## 1. Аналіз перед реалізацією
 

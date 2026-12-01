@@ -13,7 +13,7 @@ scan_timeout = 30
 command_timeout = 800
 
 # Використовувати визначену нижче палітру кольорів.
-palette = "catppuccin_mocha"
+palette = "themes-manager"
 
 
 # ============================================================
@@ -46,32 +46,6 @@ $time"""
 
 # ============================================================
 # 3. КОЛЬОРОВА ПАЛІТРА CATPPUCCIN MOCHA
-# ============================================================
-
-[palettes.catppuccin_mocha]
-rosewater = "#f5e0dc"
-flamingo = "#f2cdcd"
-pink = "#f5c2e7"
-mauve = "#cba6f7"
-red = "#BF616A"
-maroon = "#eba0ac"
-peach = "#fab387"
-yellow = "#f9e2af"
-green = "#a6e3a1"
-teal = "#94e2d5"
-sky = "#89dceb"
-sapphire = "#74c7ec"
-blue = "#61AFEF"
-# blue = "#89b4fa"
-lavender = "#b4befe"
-text = "#cdd6f4"
-subtext = "#a6adc8"
-overlay = "#6c7086"
-surface = "#45475a"
-
-
-# ============================================================
-# 4. ОПЕРАЦІЙНА СИСТЕМА
 # ============================================================
 
 [os]
@@ -169,7 +143,7 @@ format = '[$state( $progress_current/$progress_total)]($style) '
 [python]
 symbol = " "
 style = "yellow"
-format = 'via [$symbol$version( \($virtualenv\))]($style) '
+format = ' via [$symbol$version( \($virtualenv\))]($style) '
 
 
 # ============================================================
@@ -179,7 +153,7 @@ format = 'via [$symbol$version( \($virtualenv\))]($style) '
 [nodejs]
 symbol = " "
 style = "green"
-format = "via [$symbol$version]($style) "
+format = " via [$symbol$version]($style) "
 
 
 # ============================================================
@@ -189,7 +163,7 @@ format = "via [$symbol$version]($style) "
 [rust]
 symbol = " "
 style = "peach"
-format = "via [$symbol$version]($style) "
+format = " via [$symbol$version]($style) "
 
 
 # ============================================================
@@ -199,7 +173,7 @@ format = "via [$symbol$version]($style) "
 [golang]
 symbol = " "
 style = "sky"
-format = "via [$symbol$version]($style) "
+format = " via [$symbol$version]($style) "
 
 
 # ============================================================
@@ -301,3 +275,29 @@ disabled = true
 [azure]
 disabled = true
 
+# >>> themes_manager >>>
+# ============================================================
+# Згенеровано themes_manager — не редагувати вручну
+# Палітра для starship. Активується ключем palette = "themes-manager".
+# ============================================================
+
+[palettes.themes-manager]
+rosewater = "#91B8D8"
+flamingo  = "#E39AC0"
+pink      = "#E39AC0"
+mauve     = "#C29AE0"
+red       = "#F07178"
+maroon    = "#642F35"
+peach     = "#F0A878"
+yellow    = "#E8C57B"
+green     = "#8FD18F"
+teal      = "#91B8D8"
+sky       = "#91B8D8"
+sapphire  = "#5E9FE8"
+blue      = "#5E9FE8"
+lavender  = "#C29AE0"
+text      = "#E6E6E8"
+subtext   = "#C3C4C9"
+overlay   = "#A6A7AC"
+surface   = "#303136"
+# <<< themes_manager <<<

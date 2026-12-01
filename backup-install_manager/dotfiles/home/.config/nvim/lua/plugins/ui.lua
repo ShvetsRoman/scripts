@@ -7,29 +7,15 @@
 -- КОЛЬОРОВА ПАЛІТРА NORDIC
 -- ============================================================
 
-local colors = {
-	-- Спільний фон центральних секцій Lualine
-	status_bg = "#3B4252",
+local colors = require("config.palette")
 
-	-- Основний текст
-	fg = "#D8DEE9",
-
-	-- Неактивний текст
-	muted = "#8294AB",
-
-	-- Акценти режимів
-	normal = "#D08770",
-	insert = "#A3BE8C",
-	visual = "#B48EAD",
-	replace = "#BF616A",
-	command = "#EBCB8B",
-
-	-- Акцент крайньої правої секції
-	location = "#D08770",
-
-	-- Темний текст для контрастних секцій
-	dark = "#242933",
-}
+-- Фон панелей успадковує прозорість редактора.
+local function panel_bg()
+	if vim.g.transparent_background == true then
+		return "NONE"
+	end
+	return colors.status_bg
+end
 
 -- ============================================================
 -- ТЕМА LUALINE
@@ -39,11 +25,18 @@ local colors = {
 -- ============================================================
 
 local function lualine_theme()
+	-- Для чужої кольорової схеми використовуємо lualine "auto",
+	-- щоб не нав'язувати їй палітру themes_manager.
+	local scheme = vim.g.colors_name
+	if type(scheme) ~= "string" or not scheme:match("^themes%-manager%-") then
+		return "auto"
+	end
+
 	-- Однакове оформлення центральних секцій.
 	local function section()
 		return {
 			fg = colors.fg,
-			bg = colors.status_bg,
+			bg = panel_bg(),
 		}
 	end
 
@@ -143,7 +136,10 @@ return {
 
 			options = {
 				-- Власна тема Nordic.
-				theme = lualine_theme(),
+				-- Передаємо функцію, а не готову таблицю: lualine
+				-- перераховує її на ColorScheme, тому :Transparency
+				-- одразу оновлює і статусний рядок.
+				theme = lualine_theme,
 
 				-- Показувати іконки.
 				icons_enabled = true,
@@ -213,8 +209,8 @@ return {
 						end,
 
 						color = {
-							fg = "#D8DEE9",
-							bg = "#3B4252",
+							fg = colors.fg,
+							bg = panel_bg(),
 						},
 
 						padding = {

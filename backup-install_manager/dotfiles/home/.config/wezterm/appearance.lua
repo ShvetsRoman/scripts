@@ -42,50 +42,7 @@ appearance.cursor_blink_ease_out = "Constant"
 appearance.cursor_thickness = "2px"
 
 -- COLORS
-appearance.colors = {
-	-- Cursor
-	cursor_bg = "#EBCB8B",
-	cursor_fg = "#2E3440",
-	cursor_border = "#EBCB8B",
-
-	-- Tab bar
-	tab_bar = {
-		background = "#2E3440",
-
-		-- Активна вкладка
-		active_tab = {
-			bg_color = "#88C0D0",
-			fg_color = "#2E3440",
-			intensity = "Bold",
-		},
-
-		-- Неактивна вкладка
-		inactive_tab = {
-			bg_color = "#3B4252",
-			fg_color = "#D8DEE9",
-		},
-
-		-- Неактивна вкладка під курсором
-		inactive_tab_hover = {
-			bg_color = "#434C5E",
-			fg_color = "#ECEFF4",
-			italic = true,
-		},
-
-		-- Кнопка нової вкладки
-		new_tab = {
-			bg_color = "#3B4252",
-			fg_color = "#D8DEE9",
-		},
-
-		-- Кнопка нової вкладки під курсором
-		new_tab_hover = {
-			bg_color = "#88C0D0",
-			fg_color = "#2E3440",
-			italic = true,
-		},
-	},
-}
+appearance.colors = require("colors")
 
 -- CUSTOM TAB TITLE
 appearance.format_tab_title = function(tab, tabs, panes, cfg, hover, max_width)
@@ -93,14 +50,15 @@ appearance.format_tab_title = function(tab, tabs, panes, cfg, hover, max_width)
 	local is_hover = hover
 
 	-- Кольори вкладки
+	local c = require("colors").tab_bar
 	local bg, fg
 
 	if is_active then
-		bg, fg = "#88C0D0", "#2E3440"
+		bg, fg = c.active_tab.bg_color, c.active_tab.fg_color
 	elseif is_hover then
-		bg, fg = "#434C5E", "#ECEFF4"
+		bg, fg = c.inactive_tab_hover.bg_color, c.inactive_tab_hover.fg_color
 	else
-		bg, fg = "#3B4252", "#D8DEE9"
+		bg, fg = c.inactive_tab.bg_color, c.inactive_tab.fg_color
 	end
 
 	-- Номер вкладки

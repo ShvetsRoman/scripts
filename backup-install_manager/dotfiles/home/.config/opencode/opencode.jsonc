@@ -57,6 +57,10 @@
 
   // Глобальні правила доступу.
   // Спочатку загальні правила, далі винятки.
+  // Перемагає ОСТАННІЙ збіг, а правила агента дописуються ПІСЛЯ
+  // глобальних. Тому глобальні deny (git push, .git, node_modules)
+  // продубльовано в кінці permissions кожного агента, інакше його
+  // широке `shell *: ask` або `edit *: allow` перекриє заборону.
   "permissions": [
     {
       "action": "read",
@@ -125,12 +129,12 @@
     // Службові каталоги не редагувати ніколи.
     {
       "action": "edit",
-      "resource": "**/.git/**",
+      "resource": "*.git/*",
       "effect": "deny",
     },
     {
       "action": "edit",
-      "resource": "**/node_modules/**",
+      "resource": "*node_modules/*",
       "effect": "deny",
     },
   ],

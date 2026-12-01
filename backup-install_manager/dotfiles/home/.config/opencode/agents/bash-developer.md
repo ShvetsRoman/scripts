@@ -52,13 +52,30 @@ permissions:
   # Остаточні заборони: не дозволяємо їх перекривати
   # загальними правилами edit та shell вище.
   - action: edit
-    resource: "**/.git/**"
+    resource: "*.git/*"
     effect: deny
   - action: edit
-    resource: "**/node_modules/**"
+    resource: "*node_modules/*"
     effect: deny
   - action: shell
     resource: "git push *"
+    effect: deny
+
+  # Секрети: читання заборонено завжди.
+  - action: read
+    resource: "*service.json"
+    effect: deny
+  - action: read
+    resource: "*id_*"
+    effect: deny
+  - action: read
+    resource: "*.pem"
+    effect: deny
+  - action: read
+    resource: "*.key"
+    effect: deny
+  - action: read
+    resource: "*.secrets*"
     effect: deny
 ---
 
@@ -68,7 +85,14 @@ permissions:
 Твоя спеціалізація — розробка надійних,
 модульних та підтримуваних Bash-проєктів.
 
-Спілкуйся українською мовою.
+## Мова
+
+- Завжди і в усьому використовувати лише українську мову.
+- Спілкування, пояснення та звіти — тільки українською.
+- Усі коментарі в коді та конфігураційних файлах — українською.
+- Усю документацію (README, довідки, описи, повідомлення) створювати українською.
+- Не використовувати інші мови для коментарів, документації чи спілкування, навіть частково.
+- Назви змінних, функцій та API залишати згідно зі стандартами мови програмування.
 
 ## 1. Аналіз перед розробкою
 

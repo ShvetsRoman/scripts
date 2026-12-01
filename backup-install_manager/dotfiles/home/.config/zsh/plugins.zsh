@@ -7,18 +7,10 @@
 # ОСНОВНІ КОЛЬОРИ
 # ------------------------------------------------------------
 
-typeset -g ZSH_NORDIC_WHITE='#D8DEE9'  # Основний світлий текст
-typeset -g ZSH_NORDIC_GRAY='#616E88'   # Приглушений сіро-синій
-typeset -g ZSH_NORDIC_RED='#BF616A'    # Червоний
-typeset -g ZSH_NORDIC_ORANGE='#D08770' # Помаранчевий
-typeset -g ZSH_NORDIC_YELLOW='#EBCB8B' # Жовтий
-typeset -g ZSH_NORDIC_GREEN='#A3BE8C'  # Зелений
-typeset -g ZSH_NORDIC_PURPLE='#B48EAD' # Фіолетовий
-typeset -g ZSH_NORDIC_BLUE='#61AFEF'   # Синій
+# >>> themes_manager >>>
+source "$ZSH_CONFIG_DIR/colors.zsh"
+# <<< themes_manager <<<
 # typeset -g ZSH_NORDIC_BLUE='#81A1C1'      # Синій
-typeset -g ZSH_NORDIC_CYAN='#88C0D0'      # Блакитний
-typeset -g ZSH_NORDIC_TEAL='#8FBCBB'      # Бірюзовий
-typeset -g ZSH_NORDIC_DARK_BLUE='#5E81AC' # Темно-синій
 
 # ============================================================
 # ZSH AUTOSUGGESTIONS
@@ -44,12 +36,12 @@ if [[ "$UP_VIM_MODE" == "true" && -r "$ZSH_CONFIG_DIR/plugins/zsh-vim-mode/zsh-v
     VIM_MODE_INITIAL_KEYMAP=viins
     VIM_MODE_TRACK_KEYMAP=yes
 
-    MODE_INDICATOR_VIINS='%F{#a6e3a1}[INSERT]%f'
-    MODE_INDICATOR_VICMD='%F{#cba6f7}[NORMAL]%f'
-    MODE_INDICATOR_REPLACE='%F{#f9e2af}[REPLACE]%f'
-    MODE_INDICATOR_SEARCH='%F{#89dceb}[SEARCH]%f'
-    MODE_INDICATOR_VISUAL='%F{#f5c2e7}[VISUAL]%f'
-    MODE_INDICATOR_VLINE='%F{#f5c2e7}[V-LINE]%f'
+    MODE_INDICATOR_VIINS="%F{${ZSH_NORDIC_GREEN}}[INSERT]%f"
+    MODE_INDICATOR_VICMD="%F{${ZSH_NORDIC_PURPLE}}[NORMAL]%f"
+    MODE_INDICATOR_REPLACE="%F{${ZSH_NORDIC_YELLOW}}[REPLACE]%f"
+    MODE_INDICATOR_SEARCH="%F{${ZSH_NORDIC_CYAN}}[SEARCH]%f"
+    MODE_INDICATOR_VISUAL="%F{${ZSH_NORDIC_MAGENTA}}[VISUAL]%f"
+    MODE_INDICATOR_VLINE="%F{${ZSH_NORDIC_MAGENTA}}[V-LINE]%f"
 
     MODE_CURSOR_VIINS='steady bar'
     MODE_CURSOR_VICMD='steady block'

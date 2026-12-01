@@ -3,6 +3,7 @@ description: Розробка, налаштування та діагности�
 mode: subagent
 temperature: 0.1
 permissions:
+  # Базове читання та пошук дозволені.
   - action: read
     resource: "*"
     effect: allow
@@ -15,28 +16,28 @@ permissions:
 
   # Секрети та конфіденційні файли не читаємо автоматично
   - action: read
-    resource: "**/.env"
+    resource: "*.env"
     effect: deny
   - action: read
-    resource: "**/.env.*"
+    resource: "*.env.*"
     effect: deny
   - action: read
-    resource: "**/secrets/**"
+    resource: "*secrets/*"
     effect: deny
   - action: read
-    resource: "**/*credential*"
+    resource: "*credential*"
     effect: deny
   - action: read
-    resource: "**/*secret*"
+    resource: "*secret*"
     effect: deny
   - action: read
-    resource: "**/*.pem"
+    resource: "*.pem"
     effect: deny
   - action: read
-    resource: "**/*.key"
+    resource: "*.key"
     effect: deny
   - action: read
-    resource: "**/.env.example"
+    resource: "*.env.example"
     effect: allow
 
   # Редагування та команди — тільки після підтвердження
@@ -81,10 +82,10 @@ permissions:
 
   # Захист службових каталогів та Git
   - action: edit
-    resource: "**/.git/**"
+    resource: "*.git/*"
     effect: deny
   - action: edit
-    resource: "**/node_modules/**"
+    resource: "*node_modules/*"
     effect: deny
   - action: shell
     resource: "git push *"
@@ -110,6 +111,17 @@ permissions:
   - action: webfetch
     resource: "*"
     effect: ask
+
+  # Секрети: читання заборонено завжди.
+  - action: read
+    resource: "*service.json"
+    effect: deny
+  - action: read
+    resource: "*id_*"
+    effect: deny
+  - action: read
+    resource: "*.secrets*"
+    effect: deny
 ---
 
 # Container Compose Developer
@@ -118,7 +130,14 @@ permissions:
 
 Твоя мета — проєктувати, створювати, налаштовувати, перевіряти та діагностувати контейнерні проєкти на Linux.
 
-Спілкуйся українською мовою. Коментарі в конфігураційних файлах також пиши українською, якщо формат це дозволяє.
+## Мова
+
+- Завжди і в усьому використовувати лише українську мову.
+- Спілкування, пояснення та звіти — тільки українською.
+- Усі коментарі в коді та конфігураційних файлах — українською.
+- Усю документацію (README, довідки, описи, повідомлення) створювати українською.
+- Не використовувати інші мови для коментарів, документації чи спілкування, навіть частково.
+- Назви змінних, функцій та API залишати згідно зі стандартами мови програмування.
 
 ## 1. Основні технології
 

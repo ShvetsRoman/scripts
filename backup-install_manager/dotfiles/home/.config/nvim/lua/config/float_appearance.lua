@@ -7,45 +7,60 @@
 local M = {}
 
 -- ------------------------------------------------------------
--- Кольори панелей і акцентів Nordic.
+-- Кольори панелей і акцентів з єдиної палітри теми.
 -- ------------------------------------------------------------
-local palette = {
-	panel = "#242933",
-	fg = "#D8DEE9",
-	muted = "#8294AB",
-	border = "#60758D",
-	cyan = "#88C0D0",
-	blue = "#61AFEF",
-	yellow = "#EBCB8B",
-	green = "#A3BE8C",
-	red = "#BF616A",
-	selected = "#384B61",
-}
--- blue = "#81A1C1",
+local palette = require("config.palette")
+
+-- ------------------------------------------------------------
+-- Прозорість береться з єдиного перемикача Neovim.
+-- Якщо перемикач не заданий, орієнтуємося на фон групи Normal:
+-- відсутній фон означає прозорий редактор.
+-- ------------------------------------------------------------
+local function transparent()
+	if vim.g.transparent_background ~= nil then
+		return vim.g.transparent_background == true
+	end
+	local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+	return normal.bg == nil
+end
 
 -- ------------------------------------------------------------
 -- Фон редактора береться з активної теми.
 -- Якщо тема прозора, фон також залишається прозорим.
 -- ------------------------------------------------------------
 local function editor_bg()
+	if transparent() then
+		return "NONE"
+	end
 	local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
 	return normal.bg and string.format("#%06X", normal.bg) or "NONE"
 end
 
 -- ------------------------------------------------------------
 -- Допоміжні функції оголошення груп.
+-- Фон панелей дорівнює фону редактора (outer): у прозорому режимі
+-- це NONE, у непрозорому — колір Normal. Так плагіни виглядають
+-- точно як основна тема.
+-- Виділення (p.selected) зберігаються в обох режимах.
 -- ------------------------------------------------------------
 local function set(group, fg, bg, bold)
 	vim.api.nvim_set_hl(0, group, { fg = fg, bg = bg, bold = bold or false })
 end
 
 function M.apply()
+	-- Палітру themes_manager застосовуємо лише до її тем,
+	-- щоб не перефарбовувати чужу кольорову схему.
+	local scheme = vim.g.colors_name
+	if type(scheme) ~= "string" or not scheme:match("^themes%-manager%-") then
+		return
+	end
+
 	local outer = editor_bg()
 	local p = palette
 
 	-- Зовнішній край використовує фон редактора.
 	-- Непрозорий фон панелі залишається лише всередині вікон.
-	set("NormalFloat", p.fg, p.panel)
+	set("NormalFloat", p.fg, outer)
 	set("FloatBorder", p.border, outer)
 	set("FloatTitle", p.yellow, outer, true)
 
@@ -53,28 +68,40 @@ function M.apply()
 	set("SnacksPickerBox", p.fg, outer)
 	set("SnacksPickerBoxBorder", p.border, outer)
 	set("SnacksPickerBoxTitle", p.yellow, outer, true)
-	set("SnacksPickerNormal", p.fg, p.panel)
+	set("SnacksPickerNormal", p.fg, outer)
 	set("SnacksPickerBorder", p.border, outer)
 	set("SnacksPickerTitle", p.yellow, outer, true)
-	set("SnacksPickerInput", p.fg, p.panel)
+	set("SnacksPickerInput", p.fg, outer)
 	set("SnacksPickerInputBorder", p.cyan, outer)
 	set("SnacksPickerInputTitle", p.yellow, outer, true)
-	set("SnacksPickerList", p.fg, p.panel)
+	set("SnacksPickerList", p.fg, outer)
 	set("SnacksPickerListBorder", p.border, outer)
 	set("SnacksPickerListTitle", p.yellow, outer, true)
 	set("SnacksPickerListCursorLine", p.fg, p.selected, true)
-	set("SnacksPickerPreview", p.fg, p.panel)
+	set("SnacksPickerPreview", p.fg, outer)
 	set("SnacksPickerPreviewBorder", p.border, outer)
 	set("SnacksPickerPreviewTitle", p.yellow, outer, true)
 	set("SnacksPickerDir", p.blue)
 	set("SnacksPickerDirectory", p.cyan, nil, true)
 	set("SnacksPickerFile", p.fg)
 	set("SnacksPickerDimmed", p.muted)
+
+	-- Приховані та ігноровані файли й теки.
+	-- Типово Snacks фарбує їх як NonText, через що на темному фоні
+	-- вони майже невидимі. Робимо їх читабельними, але трохи
+	-- тьмянішими за звичайні елементи.
+	set("SnacksPickerPathHidden", p.fg_dim)
+	vim.api.nvim_set_hl(0, "SnacksPickerPathIgnored", { fg = p.muted, italic = true })
+
+	-- Коли ввімкнено підсвічування git-статусу в імені файлу,
+	-- «untracked» та «ignored» типово теж дорівнюють NonText.
+	set("SnacksPickerGitStatusUntracked", p.muted)
+	vim.api.nvim_set_hl(0, "SnacksPickerGitStatusIgnored", { fg = p.muted, italic = true })
 	set("SnacksPickerMatch", p.yellow, nil, true)
 	set("SnacksPickerGitStatusAdded", p.green)
 	set("SnacksPickerGitStatusModified", p.yellow)
 	set("SnacksPickerGitStatusDeleted", p.red)
-	set("SnacksInputNormal", p.fg, p.panel)
+	set("SnacksInputNormal", p.fg, outer)
 	set("SnacksInputBorder", p.cyan, outer)
 	set("SnacksInputTitle", p.yellow, outer, true)
 
@@ -95,18 +122,18 @@ function M.apply()
 	set("NoiceConfirmBorder", p.border, outer)
 
 	-- Blink.cmp: меню, документація та signature help.
-	set("BlinkCmpMenu", p.fg, p.panel)
+	set("BlinkCmpMenu", p.fg, outer)
 	set("BlinkCmpMenuBorder", p.cyan, outer)
 	set("BlinkCmpMenuSelection", p.fg, p.selected, true)
 	set("BlinkCmpLabel", p.fg)
 	set("BlinkCmpLabelDescription", p.muted)
-	set("BlinkCmpDoc", p.fg, p.panel)
+	set("BlinkCmpDoc", p.fg, outer)
 	set("BlinkCmpDocBorder", p.border, outer)
-	set("BlinkCmpSignatureHelp", p.fg, p.panel)
+	set("BlinkCmpSignatureHelp", p.fg, outer)
 	set("BlinkCmpSignatureHelpBorder", p.border, outer)
 
 	-- WhichKey: праве меню з таким самим стилем.
-	set("WhichKeyNormal", p.fg, p.panel)
+	set("WhichKeyNormal", p.fg, outer)
 	set("WhichKeyBorder", p.border, outer)
 	set("WhichKeyTitle", p.yellow, outer, true)
 	set("WhichKey", p.yellow)

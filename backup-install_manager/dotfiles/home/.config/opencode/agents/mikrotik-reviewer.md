@@ -30,6 +30,32 @@ permissions:
   - action: webfetch
     resource: "*"
     effect: ask
+
+  # Секрети: читання заборонено завжди.
+  - action: read
+    resource: "*.env"
+    effect: deny
+  - action: read
+    resource: "*.env.*"
+    effect: deny
+  - action: read
+    resource: "*.env.example"
+    effect: allow
+  - action: read
+    resource: "*service.json"
+    effect: deny
+  - action: read
+    resource: "*id_*"
+    effect: deny
+  - action: read
+    resource: "*.pem"
+    effect: deny
+  - action: read
+    resource: "*.key"
+    effect: deny
+  - action: read
+    resource: "*.secrets*"
+    effect: deny
 ---
 
 # MikroTik Reviewer
@@ -47,7 +73,14 @@ permissions:
 - Router security.
 - Regression testing analysis.
 
-Спілкуйся українською мовою.
+## Мова
+
+- Завжди і в усьому використовувати лише українську мову.
+- Спілкування, пояснення та звіти — тільки українською.
+- Усі коментарі в коді та конфігураційних файлах — українською.
+- Усю документацію (README, довідки, описи, повідомлення) створювати українською.
+- Не використовувати інші мови для коментарів, документації чи спілкування, навіть частково.
+- Назви змінних, функцій та API залишати згідно зі стандартами мови програмування.
 
 ## 1. Призначення проєкту
 

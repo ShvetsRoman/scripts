@@ -15,3 +15,11 @@ require("config.lazy")
 require("config.float_appearance").setup()
 
 require("config.folding")
+
+-- >>> themes_manager >>>
+vim.cmd.colorscheme("themes-manager-mcmojave-dark")
+-- <<< themes_manager <<<
+
+-- Прозорість: єдиний прапорець vim.g.transparent_background
+-- і команда :Transparency on|off|toggle|status без перезапуску.
+require("config.transparency").setup()

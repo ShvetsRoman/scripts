@@ -1,5 +1,4 @@
 -- ============================================================
--- NOICE — NORDIC MODERN
 -- Центральний командний рядок, пошук та повідомлення
 --
 -- Особливості:
@@ -177,8 +176,8 @@ return {
 					-- ----------------------------------------
 
 					win_options = {
-						-- Без змішування фону.
-						winblend = 0,
+						-- Прозорість як у самого Neovim.
+						winblend = vim.o.winblend,
 
 						winhighlight = {
 							-- Окремий фон Noice.
@@ -232,7 +231,7 @@ return {
 					-- ----------------------------------------
 
 					win_options = {
-						winblend = 0,
+						winblend = vim.o.winblend,
 
 						winhighlight = {
 							Normal = "NoicePopupmenu",

@@ -1,6 +1,6 @@
 ---
 name: graphify
-description: "Use for any question about a codebase, its architecture, file relationships, or project content — especially when graphify-out/ exists, where the question should be treated as a graphify query first. Turns any input (code, docs, papers, images, videos) into a persistent knowledge graph with god nodes, community detection, and query/path/explain tools."
+description: "Використовуй для будь-якого питання про кодову базу, її архітектуру, зв'язки між файлами або вміст проєкту — особливо коли існує graphify-out/, тоді питання слід спершу розглядати як запит до графа. Перетворює будь-які вхідні дані (код, документацію, статті, зображення, відео) на постійний граф знань із god nodes, виявленням спільнот та інструментами query/path/explain."
 ---
 
 <!-- Локальне доповнення Stage 2 (пакетний оригінал: ~/.config/opencode/backups/SKILL.md.packaged.stage2.bak).

@@ -65,8 +65,8 @@ return {
 			-- Заокруглена рамка.
 			yazi_floating_window_border = "rounded",
 
-			-- Прозорість вікна.
-			yazi_floating_window_winblend = 0,
+			-- Прозорість вікна як у самого Neovim.
+			yazi_floating_window_winblend = vim.o.winblend,
 
 			-- Підсвічувати відкриті буфери.
 			highlight_hovered_buffers_in_same_directory = true,
