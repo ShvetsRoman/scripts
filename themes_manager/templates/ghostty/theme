@@ -1,0 +1,26 @@
+# Згенеровано themes_manager — не редагувати вручну
+# Тема: @THEME_LABEL@
+
+background = @BG@
+foreground = @FG@
+cursor-color = @CURSOR@
+cursor-text = @CURSOR_TEXT@
+selection-background = @SELECTION_BG@
+selection-foreground = @SELECTION_FG@
+
+palette = 0=@ANSI_BLACK@
+palette = 1=@ANSI_RED@
+palette = 2=@ANSI_GREEN@
+palette = 3=@ANSI_YELLOW@
+palette = 4=@ANSI_BLUE@
+palette = 5=@ANSI_MAGENTA@
+palette = 6=@ANSI_CYAN@
+palette = 7=@ANSI_WHITE@
+palette = 8=@ANSI_BRIGHT_BLACK@
+palette = 9=@ANSI_BRIGHT_RED@
+palette = 10=@ANSI_BRIGHT_GREEN@
+palette = 11=@ANSI_BRIGHT_YELLOW@
+palette = 12=@ANSI_BRIGHT_BLUE@
+palette = 13=@ANSI_BRIGHT_MAGENTA@
+palette = 14=@ANSI_BRIGHT_CYAN@
+palette = 15=@ANSI_BRIGHT_WHITE@

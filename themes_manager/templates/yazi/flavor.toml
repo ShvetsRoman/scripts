@@ -1,0 +1,204 @@
+# ============================================
+# Manager
+# ============================================
+
+[mgr]
+
+cwd = { fg = "@ACCENT@" }
+
+hovered = { reversed = true }
+preview_hovered = { underline = true }
+
+find_keyword = { fg = "@YELLOW@", bold = true, italic = true, underline = true }
+find_position = { fg = "@PURPLE@", bg = "reset", bold = true, italic = true }
+
+marker_copied = { fg = "@GREEN@", bg = "@GREEN@" }
+marker_cut = { fg = "@RED@", bg = "@RED@" }
+marker_marked = { fg = "@CYAN@", bg = "@CYAN@" }
+marker_selected = { fg = "@YELLOW@", bg = "@YELLOW@" }
+
+tab_active = { reversed = true }
+tab_inactive = { fg = "@OVERLAY@" }
+tab_width = 1
+
+count_copied = { fg = "@BG@", bg = "@GREEN@" }
+count_cut = { fg = "@BG@", bg = "@RED@" }
+count_selected = { fg = "@BG@", bg = "@YELLOW@" }
+
+border_symbol = "│"
+border_style = { fg = "@OVERLAY@" }
+
+# ============================================
+# Tabs
+# ============================================
+
+[tabs]
+
+active = { fg = "@BG@", bg = "@CYAN@", bold = true }
+inactive = { fg = "@CYAN@", bg = "@BG_ALT@" }
+
+# ============================================
+# Mode
+# ============================================
+
+[mode]
+
+normal_main = { fg = "@BG@", bg = "@CYAN@", bold = true }
+normal_alt = { fg = "@CYAN@", bg = "@BG_ALT@" }
+
+select_main = { fg = "@BG@", bg = "@CYAN@", bold = true }
+select_alt = { fg = "@CYAN@", bg = "@BG_ALT@" }
+
+unset_main = { fg = "@BG@", bg = "@RED@", bold = true }
+unset_alt = { fg = "@RED@", bg = "@BG_ALT@" }
+
+# ============================================
+# Status
+# ============================================
+
+[status]
+
+perm_sep = { fg = "@OVERLAY@" }
+perm_type = { fg = "@BLUE@" }
+perm_read = { fg = "@YELLOW@" }
+perm_write = { fg = "@RED@" }
+perm_exec = { fg = "@GREEN@" }
+
+progress_label = { fg = "@FG_BRIGHT@", bold = true }
+progress_normal = { fg = "@ACCENT@", bg = "@SURFACE@" }
+progress_error = { fg = "@RED@", bg = "@SURFACE@" }
+
+# ============================================
+# Pick
+# ============================================
+
+[pick]
+
+border = { fg = "@BLUE@" }
+active = { fg = "@PURPLE@", bold = true }
+inactive = { fg = "@FG@" }
+
+# ============================================
+# Input
+# ============================================
+
+[input]
+
+border = { fg = "@BLUE@" }
+title = { fg = "@FG@" }
+value = { fg = "@FG_BRIGHT@" }
+selected = { reversed = true }
+
+# ============================================
+# Completion
+# ============================================
+
+[cmp]
+
+border = { fg = "@BLUE@" }
+
+# ============================================
+# Tasks
+# ============================================
+
+[tasks]
+
+border = { fg = "@BLUE@" }
+title = { fg = "@FG_BRIGHT@" }
+hovered = { fg = "@PURPLE@", underline = true }
+
+# ============================================
+# Which
+# ============================================
+
+[which]
+
+mask = { bg = "@BG_ALT@" }
+cand = { fg = "@CYAN@" }
+rest = { fg = "@OVERLAY@" }
+desc = { fg = "@PURPLE@" }
+separator = "  "
+separator_style = { fg = "@SURFACE@" }
+
+# ============================================
+# Help
+# ============================================
+
+[help]
+
+on = { fg = "@CYAN@" }
+run = { fg = "@PURPLE@" }
+hovered = { reversed = true, bold = true }
+footer = { fg = "@BG@", bg = "@FG_BRIGHT@" }
+
+# ============================================
+# Notify
+# ============================================
+
+[notify]
+
+title_info = { fg = "@GREEN@" }
+title_warn = { fg = "@YELLOW@" }
+title_error = { fg = "@RED@" }
+
+# ============================================
+# File styles
+# ============================================
+
+[filetype]
+
+rules = [
+    # Пошкоджені символічні посилання
+    { url = "*", is = "orphan", fg = "@RED@" },
+
+    # Символічні посилання
+    { url = "*", is = "link", fg = "@PURPLE@" },
+
+    # Папки
+    { url = "*/", fg = "@BLUE@", bold = true },
+
+    # Зображення
+    { mime = "image/*", fg = "@CYAN@" },
+
+    # Аудіо
+    { mime = "audio/*", fg = "@YELLOW@" },
+
+    # Відео
+    { mime = "video/*", fg = "@YELLOW@" },
+
+    # Архіви
+    { mime = "application/{zip,rar,7z*,tar,gzip,xz,zstd,bzip*,lzma,compress,archive,cpio,arj,xar,ms-cab*}", fg = "@PURPLE@" },
+
+    # PDF та документи
+    { mime = "application/{pdf,doc,rtf,odt,docx,xlsx,pptx}", fg = "@GREEN@" },
+
+    # Виконувані файли
+    { url = "*", is = "exec", fg = "@GREEN@" },
+
+    # Звичайні файли
+    { url = "*", fg = "@FG@" },
+]
+
+# ============================================
+# Icons
+# ============================================
+
+[icon]
+
+# Вимикаємо іменні іконки директорій
+dirs = []
+
+prepend_conds = [
+    # Пошкоджене посилання
+    { if = "orphan", text = "", fg = "@RED@" },
+
+    # Символічне посилання
+    { if = "link", text = "", fg = "@PURPLE@" },
+
+    # Відкрита папка під курсором
+    { if = "dir & hovered", text = "", fg = "@BLUE@" },
+
+    # Закрита папка
+    { if = "dir", text = "", fg = "@BLUE@" },
+]
+

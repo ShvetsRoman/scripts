@@ -1,0 +1,76 @@
+# ============================================================
+# Luciole — McMojave Dark
+# macOS Mojave Dark Mode inspired palette
+# ============================================================
+
+[colors]
+
+# ------------------------------------------------------------
+# Primary — акцентний синій macOS
+# ------------------------------------------------------------
+
+primary = "@ACCENT@"
+on_primary = "@ON_ACCENT@"
+primary_container = "@SELECTION_BG@"
+on_primary_container = "@SELECTION_FG@"
+
+# ------------------------------------------------------------
+# Secondary — нейтральні сірі відтінки
+# ------------------------------------------------------------
+
+secondary = "@MUTED@"
+on_secondary = "@BG_DEEP@"
+secondary_container = "@SURFACE_ALT@"
+on_secondary_container = "@FG@"
+
+# ------------------------------------------------------------
+# Tertiary — додатковий акцент
+# ------------------------------------------------------------
+
+tertiary = "@CYAN@"
+on_tertiary = "@BG_DEEP@"
+tertiary_container = "@SELECTION_BG@"
+on_tertiary_container = "@SELECTION_FG@"
+
+# ------------------------------------------------------------
+# Error — помилки
+# ------------------------------------------------------------
+
+error = "@RED@"
+on_error = "@ON_ACCENT@"
+error_container = "@RED_DARK@"
+on_error_container = "@FG_BRIGHT@"
+
+# ------------------------------------------------------------
+# Main surfaces — основні поверхні
+# ------------------------------------------------------------
+
+surface = "@BG@"
+on_surface = "@FG@"
+on_surface_variant = "@FG_DIM@"
+
+# ------------------------------------------------------------
+# Surface containers — рівні фону
+# ------------------------------------------------------------
+
+# surface_container_low = "@BG_DEEP@"
+# surface_container_low = "@BG@"
+surface_container_low = "@BG_ALT@"
+surface_container = "@SURFACE@"
+surface_container_high = "@SURFACE_ALT@"
+surface_container_highest = "@SURFACE_HIGH@"
+
+# ------------------------------------------------------------
+# Межі та накладення
+# ------------------------------------------------------------
+
+outline_variant = "@BORDER@"
+shadow = "@BLACK@"
+scrim = "@BLACK@"
+
+# ------------------------------------------------------------
+# Interactive states
+# ------------------------------------------------------------
+
+hover = "@OVERLAY@"
+on_hover = "@FG_BRIGHT@"

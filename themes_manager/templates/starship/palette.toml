@@ -1,0 +1,24 @@
+# ============================================================
+# Згенеровано themes_manager — не редагувати вручну
+# Палітра для starship. Активується ключем palette = "themes-manager".
+# ============================================================
+
+[palettes.themes-manager]
+rosewater = "@CYAN@"
+flamingo  = "@MAGENTA@"
+pink      = "@MAGENTA@"
+mauve     = "@PURPLE@"
+red       = "@RED@"
+maroon    = "@RED_DARK@"
+peach     = "@ORANGE@"
+yellow    = "@YELLOW@"
+green     = "@GREEN@"
+teal      = "@CYAN@"
+sky       = "@ACCENT_ALT@"
+sapphire  = "@BLUE@"
+blue      = "@BLUE@"
+lavender  = "@PURPLE@"
+text      = "@FG@"
+subtext   = "@FG_DIM@"
+overlay   = "@MUTED@"
+surface   = "@SURFACE_ALT@"

@@ -1,0 +1,103 @@
+colourful: true
+
+filekinds:
+  normal: {foreground: "@FG@"}
+  directory: {foreground: "@BLUE@"}
+  symlink: {foreground: "@CYAN@"}
+  pipe: {foreground: "@MUTED@"}
+  block_device: {foreground: "@YELLOW@"}
+  char_device: {foreground: "@YELLOW@"}
+  socket: {foreground: "@MUTED@"}
+  special: {foreground: "@PURPLE@"}
+  executable: {foreground: "@GREEN@"}
+  mount_point: {foreground: "@BLUE@"}
+
+perms:
+  user_read: {foreground: "@FG@"}
+  user_write: {foreground: "@ORANGE@"}
+  user_execute_file: {foreground: "@GREEN@"}
+  user_execute_other: {foreground: "@GREEN@"}
+  group_read: {foreground: "@FG@"}
+  group_write: {foreground: "@ORANGE@"}
+  group_execute: {foreground: "@GREEN@"}
+  other_read: {foreground: "@MUTED@"}
+  other_write: {foreground: "@ORANGE@"}
+  other_execute: {foreground: "@GREEN@"}
+  special_user_file: {foreground: "@PURPLE@"}
+  special_other: {foreground: "@MUTED@"}
+  attribute: {foreground: "@MUTED@"}
+
+size:
+  major: {foreground: "@MUTED@"}
+  minor: {foreground: "@CYAN@"}
+  number_byte: {foreground: "@FG@"}
+  number_kilo: {foreground: "@FG@"}
+  number_mega: {foreground: "@BLUE@"}
+  number_giga: {foreground: "@PURPLE@"}
+  number_huge: {foreground: "@PURPLE@"}
+  unit_byte: {foreground: "@MUTED@"}
+  unit_kilo: {foreground: "@BLUE@"}
+  unit_mega: {foreground: "@PURPLE@"}
+  unit_giga: {foreground: "@PURPLE@"}
+  unit_huge: {foreground: "@BLUE@"}
+
+users:
+  user_you: {foreground: "@FG@"}
+  user_root: {foreground: "@RED@"}
+  user_other: {foreground: "@PURPLE@"}
+  group_yours: {foreground: "@FG@"}
+  group_other: {foreground: "@MUTED@"}
+  group_root: {foreground: "@RED@"}
+
+links:
+  normal: {foreground: "@CYAN@"}
+  multi_link_file: {foreground: "@BLUE@"}
+
+git:
+  new: {foreground: "@GREEN@"}
+  modified: {foreground: "@YELLOW@"}
+  deleted: {foreground: "@RED@"}
+  renamed: {foreground: "@GREEN@"}
+  typechange: {foreground: "@PURPLE@"}
+  ignored: {foreground: "@MUTED@"}
+  conflicted: {foreground: "@RED@"}
+
+git_repo:
+  branch_main: {foreground: "@FG@"}
+  branch_other: {foreground: "@PURPLE@"}
+  git_clean: {foreground: "@GREEN@"}
+  git_dirty: {foreground: "@RED@"}
+
+security_context:
+  colon: {foreground: "@MUTED@"}
+  user: {foreground: "@FG@"}
+  role: {foreground: "@PURPLE@"}
+  typ: {foreground: "@MUTED@"}
+  range: {foreground: "@PURPLE@"}
+
+file_type:
+  image: {foreground: "@YELLOW@"}
+  video: {foreground: "@RED@"}
+  music: {foreground: "@GREEN@"}
+  lossless: {foreground: "@CYAN@"}
+  crypto: {foreground: "@MUTED@"}
+  document: {foreground: "@FG@"}
+  compressed: {foreground: "@PURPLE@"}
+  temp: {foreground: "@RED@"}
+  compiled: {foreground: "@BLUE@"}
+  build: {foreground: "@MUTED@"}
+  source: {foreground: "@BLUE@"}
+
+punctuation: {foreground: "@MUTED@"}
+date: {foreground: "@YELLOW@"}
+inode: {foreground: "@MUTED@"}
+blocks: {foreground: "@MUTED@"}
+header: {foreground: "@FG@"}
+octal: {foreground: "@CYAN@"}
+flags: {foreground: "@PURPLE@"}
+
+symlink_path: {foreground: "@CYAN@"}
+control_char: {foreground: "@BLUE@"}
+broken_symlink: {foreground: "@RED@"}
+broken_path_overlay: {foreground: "@MUTED@"}
+
