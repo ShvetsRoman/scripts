@@ -3,10 +3,10 @@
 
 local map = vim.keymap.set
 
-map("n", "L", "$", { desc = "Перейти на кінець рядка" })
-map("n", "H", "0", { desc = "Перейти на початок рядка" })
+map({ "n", "v" }, "L", "$", { desc = "Перейти на кінець рядка" })
+map({ "n", "v" }, "H", "0", { desc = "Перейти на початок рядка" })
 
-map("n", "<leader>a", "GVgg", { desc = "Виділити весь текст в файлі" })
+map("n", "<leader>a", "GVgg0", { desc = "Виділити весь текст в файлі" })
 
 map("n", "<leader>E", function()
 	Snacks.explorer({

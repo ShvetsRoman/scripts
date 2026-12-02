@@ -79,19 +79,9 @@ return {
 		keys = {
 			-- Перемикання між буферами
 			{
-				"<S-h>",
-				"<cmd>BufferLineCyclePrev<cr>",
-				desc = "Попередній буфер",
-			},
-			{
 				"<Tab>",
 				"<cmd>BufferLineCyclePrev<cr>",
 				desc = "Попередній буфер",
-			},
-			{
-				"<S-l>",
-				"<cmd>BufferLineCycleNext<cr>",
-				desc = "Наступний буфер",
 			},
 			{
 				"<S-Tab>",
