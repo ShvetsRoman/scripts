@@ -5,26 +5,22 @@
 # Використання: ./btrfs-health.sh [--dry-run] [--keep N]
 # ==============================================================================
 
-# Суворий режим виконання:
-# -E : успадкування пасток помилок (ERR) у функціях та підпроцесах
-# -e : негайне завершення скрипта при будь-якій ненульовій помилці команди
-# -u : помилка при зверненні до неініціалізованої змінної
-# -o pipefail : конвеєр (pipe) повертає код помилки першої невдалої команди
+# Суворий режим виконання
 set -Eeuo pipefail
 
-# Кількість останніх знімків, які потрібно залишати для кожної конфігурації.
-# Ліміти з /etc/snapper/configs/* ігноруються — діє лише це значення.
+# Зберігаємо початкові аргументи до їх обробки
+ORIGINAL_ARGS=("$@")
+
+# Кількість останніх знімків, які потрібно залишати
 KEEP=10
 
-# Режим "сухого прогону" (1 = лише перевірка без видалення знімків і балансування)
+# Режим сухого прогону
 DRY_RUN=0
 
-# Список конфігурацій Snapper для перевірки та очищення
+# Конфігурації Snapper
 CONFIGS=(root home)
 
-# Поріг нерозподіленого простору (Unallocated) у байтах — 15 GiB.
-# Балансування (balance) запуститься ТІЛЬКИ якщо нерозподіленого місця менше,
-# щоб не зношувати комірки пам'яті NVMe SSD зайвими перезаписами.
+# Мінімальний поріг нерозподіленого простору — 15 GiB
 MIN_UNALLOCATED=$((15 * 1024 * 1024 * 1024))
 
 # --- Розбір аргументів командного рядка ---
@@ -44,7 +40,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h | --help)
             echo "Використання: $(basename "$0") [--dry-run] [--keep N]"
-            echo "  --dry-run   Перевірка стану без видалення знімків та балансування"
+            echo "  --dry-run   Перевірка без видалення знімків та балансування"
             echo "  --keep N    Залишити N останніх знімків (за замовчуванням: $KEEP)"
             exit 0
             ;;
@@ -58,12 +54,14 @@ done
 # --- Допоміжні функції виводу ---
 color() {
     local c=0
+
     case "$1" in
-        red) c=31 ;;    # Критичні помилки та збої диска
-        green) c=32 ;;  # Заголовки етапів та успішні статуси
-        yellow) c=33 ;; # Попередження та рекомендації
-        blue) c=34 ;;   # Інформаційні повідомлення
+        red) c=31 ;;
+        green) c=32 ;;
+        yellow) c=33 ;;
+        blue) c=34 ;;
     esac
+
     printf '\n\033[%sm%s\033[0m\n' "$c" "$2"
 }
 
@@ -72,32 +70,33 @@ die() {
     exit 1
 }
 
-# --- 1. Перевірка та підвищення прав доступу (sudo) ---
-# Використовуємо realpath, щоб коректно перезапустити скрипт незалежно від поточної папки
+# --- 1. Перевірка та підвищення прав доступу ---
 if [[ $EUID -ne 0 ]]; then
     SCRIPT_PATH="$(realpath "$0")"
-    exec sudo "$SCRIPT_PATH" "$@"
+
+    # Передаємо початкові аргументи, а не змінений після shift масив $@
+    exec sudo -- "$SCRIPT_PATH" "${ORIGINAL_ARGS[@]}"
 fi
 
-# --- 2. Перевірка наявності необхідних утиліт та типу ФС ---
+# --- 2. Перевірка необхідних утиліт та типу ФС ---
 for cmd in btrfs snapper findmnt flock; do
     command -v "$cmd" >/dev/null 2>&1 || die "Не знайдено необхідну утиліту: $cmd"
 done
 
 [[ "$(findmnt -no FSTYPE /)" == "btrfs" ]] || die "Кореневий розділ (/) не використовує Btrfs"
 
-# --- 3. Захист від одночасного запуску двох копій скрипта ---
+# --- 3. Захист від одночасного запуску ---
 exec 9>/var/lock/btrfs-health.lock
 flock -n 9 || die "Скрипт уже виконується в іншому вікні або фоновому процесі"
 
-color green "=== BTRFS + SNAPPER HEALTH CHECK (KEEP=$KEEP) $( ((DRY_RUN)) && echo '[DRY-RUN]') ==="
+color green "=== BTRFS + SNAPPER HEALTH CHECK (KEEP=$KEEP) $( ((DRY_RUN)) && echo '[DRY-RUN]' || true) ==="
 
-# --- 4. Перевірка апаратних помилок I/O та пошкоджень метаданих ---
+# --- 4. Перевірка апаратних помилок I/O ---
 color green "[1] Лічильники помилок накопичувача (device stats)"
+
 STATS_OUT="$(btrfs device stats /)"
 echo "$STATS_OUT"
 
-# Усі лічильники мають закінчуватися на '0'. Якщо ні — є проблеми з SSD або контролером
 if echo "$STATS_OUT" | grep -vqE '\s0$'; then
     color red "УВАГА: Виявлено помилки читання/запису або пошкодження даних на диску!"
 fi
@@ -106,8 +105,9 @@ fi
 color green "[2] Розподіл простору файлової системи"
 btrfs filesystem usage /
 
-# --- 6. Перевірка цілісності даних (scrub) та підтримки SSD (TRIM) ---
+# --- 6. Scrub та TRIM ---
 color green "[3] Стан перевірки цілісності (scrub) та TRIM"
+
 btrfs scrub status / || true
 
 if systemctl is-enabled --quiet fstrim.timer 2>/dev/null; then
@@ -116,11 +116,10 @@ else
     color yellow "fstrim.timer: вимкнено (рекомендується: sudo systemctl enable --now fstrim.timer)"
 fi
 
-# --- 7. Функція примусового очищення знімків із лімітом KEEP ---
+# --- 7. Очищення знімків Snapper ---
 cleanup_config() {
     local cfg="$1"
 
-    # Перевіряємо, чи існує конфігурація в Snapper
     if ! snapper -c "$cfg" get-config >/dev/null 2>&1; then
         color yellow "Конфігурацію '$cfg' не знайдено, пропускаю"
         return 0
@@ -129,8 +128,7 @@ cleanup_config() {
     color green "[4] Поточні знімки ($cfg):"
     snapper -c "$cfg" list
 
-    # Отримуємо відсортований за зростанням список усіх ID знімків, крім '0' (поточний стан)
-    # --csvout та --columns number гарантують точне зчитування без залежності від локалі та форматування таблиці
+    # Отримуємо ID усіх знімків, крім поточного стану (0)
     mapfile -t ALL_IDS < <(
         snapper --csvout -c "$cfg" list --columns number |
             tail -n +2 |
@@ -139,12 +137,13 @@ cleanup_config() {
     )
 
     local total=${#ALL_IDS[@]}
+
     if ((total <= KEEP)); then
         color blue "Для '$cfg' знайдено $total знімків (ліміт KEEP=$KEEP). Видалення не потрібне."
         return 0
     fi
 
-    # Вираховуємо, скільки найстаріших знімків потрібно видалити
+    # Визначаємо кількість найстаріших знімків для видалення
     local to_delete_count=$((total - KEEP))
     local ids_to_delete=("${ALL_IDS[@]:0:to_delete_count}")
 
@@ -155,7 +154,7 @@ cleanup_config() {
         return 0
     fi
 
-    # Видаляємо застарілі знімки одним пакетним викликом
+    # Пакетне видалення
     snapper -c "$cfg" delete "${ids_to_delete[@]}"
 }
 
@@ -164,22 +163,19 @@ for cfg in "${CONFIGS[@]}"; do
 done
 
 # --- 8. Синхронізація фонового видалення підтомів ---
-# Btrfs видаляє дані знімків асинхронно у фоні. Ця команда чекає завершення процесу,
-# щоб у підсумку побачити реальний обсяг звільненого місця.
 if ((! DRY_RUN)); then
     color green "[5] Очікування завершення фонового очищення підтомів..."
     btrfs subvolume sync /
 fi
 
-# --- 9. Умовне інкрементальне балансування (balance) ---
-# Перевіряємо розмір нерозподіленого простору (Unallocated) у байтах
+# --- 9. Умовне балансування Btrfs ---
 color green "[6] Оцінка потреби у балансуванні чанків (balance)"
+
 UNALLOCATED_BYTES="$(btrfs filesystem usage -b / | awk '/Unallocated:/ {getline; print $2}')"
 
 if [[ -n "$UNALLOCATED_BYTES" ]] && ((UNALLOCATED_BYTES < MIN_UNALLOCATED)); then
     color yellow "Нерозподіленого місця менше 15 GiB. Запускаю обережний balance..."
-    # Перепаковуємо лише майже порожні чанки (заповнені на 5%, 10%, 20%),
-    # не чіпаючи щільно заповнені блоки даних
+
     for u in 5 10 20; do
         if ((DRY_RUN)); then
             color yellow "[dry-run] btrfs balance start -dusage=$u -musage=5 /"
@@ -191,9 +187,9 @@ else
     color blue "Нерозподіленого місця достатньо. Balance не потрібен (бережемо ресурс SSD)."
 fi
 
-# --- 10. Перевірка інтеграції з GRUB (grub-btrfsd) ---
-# Демон grub-btrfsd автоматично оновлює меню завантаження GRUB при створенні або видаленні знімків
+# --- 10. Перевірка інтеграції з GRUB ---
 color green "[7] Перевірка служби меню завантаження (grub-btrfsd)"
+
 if [[ "$(systemctl show -p LoadState --value grub-btrfsd.service 2>/dev/null)" == "loaded" ]]; then
     if systemctl is-active --quiet grub-btrfsd.service; then
         color blue "grub-btrfsd: активний (знімки автоматично додаються в GRUB)"
@@ -207,4 +203,5 @@ fi
 # --- 11. Фінальний звіт ---
 color green "[Підсумок після обслуговування]"
 btrfs filesystem usage /
+
 color green "=== ГОТОВО ==="
