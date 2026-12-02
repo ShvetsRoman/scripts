@@ -173,7 +173,7 @@ cmd_apply() {
 
     # Бекап створюється лише для реального запису, не для dry-run.
     if [ "$TM_DRY_RUN" = 0 ]; then
-        tm_begin_run "$theme"
+        tm_begin_run "$theme" || return 1
     fi
 
     local app changed=0 skipped=0 failed=0
@@ -217,7 +217,10 @@ cmd_apply() {
         # .current оновлюємо лише після повного успішного apply,
         # щоб --only і часткові збої не змінювали активну тему.
         if [ -z "$only" ] && [ "$failed" -eq 0 ]; then
-            printf '%s\n' "$theme" >"$TM_CURRENT_FILE"
+            printf '%s\n' "$theme" >"$TM_CURRENT_FILE" || {
+                tm_err "Не вдалося оновити $TM_CURRENT_FILE"
+                return 1
+            }
         fi
         tm_ok "Тема «$TM_THEME_LABEL» застосована: $changed, пропущено: $skipped, помилок: $failed"
         tm_info "Бекап: $TM_BACKUP_DIR"
@@ -260,6 +263,14 @@ cmd_restore() {
     done
 
     if [ -n "$ts" ]; then
+        case "$ts" in
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]-[0-9][0-9]-[0-9][0-9] | \
+            [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9]*) ;;
+            *)
+                tm_err "Некоректний час бекапу: $ts"
+                return 2
+                ;;
+        esac
         dir="$TM_BACKUP_ROOT/$ts"
     else
         # Каталоги бекапів мають імена-таймстемпи, тому sort дає
@@ -281,15 +292,15 @@ cmd_restore() {
         tm_err "Бекап не знайдено"
         return 1
     }
-    [ -f "$dir/manifest.txt" ] || {
-        tm_err "У бекапі немає manifest.txt: $dir"
+    [ -s "$dir/manifest.txt" ] || {
+        tm_err "Бекап порожній (немає змін): $dir"
         return 1
     }
 
     tm_info "Відновлення з $dir"
 
     # manifest.txt: M — файл існував і має копію, C — файл було створено.
-    local kind app path src
+    local kind app path src rc=0
     while IFS=$'\t' read -r kind app path; do
         [ -n "$kind" ] || continue
         case "$kind" in
@@ -297,22 +308,33 @@ cmd_restore() {
                 src="$dir/files/${path#/}"
                 if [ ! -f "$src" ]; then
                     tm_warn "Немає копії: $src"
+                    rc=1
                     continue
                 fi
                 if [ "$TM_DRY_RUN" = 1 ]; then
                     tm_info "буде відновлено: $path"
                 else
-                    mkdir -p "$(dirname "$path")"
-                    cp -a "$src" "$path"
-                    tm_ok "відновлено: $path"
+                    if ! mkdir -p "$(dirname "$path")"; then
+                        tm_err "Не вдалося створити каталог для $path"
+                        rc=1
+                        continue
+                    fi
+                    if cp -a -- "$src" "$path"; then
+                        tm_ok "відновлено: $path"
+                    else
+                        tm_err "Не вдалося відновити: $path"
+                        rc=1
+                    fi
                 fi
                 ;;
             C)
                 if [ "$TM_DRY_RUN" = 1 ]; then
                     tm_info "буде видалено: $path"
-                else
-                    rm -f "$path"
+                elif rm -f -- "$path"; then
                     tm_ok "видалено: $path"
+                else
+                    tm_err "Не вдалося видалити: $path"
+                    rc=1
                 fi
                 ;;
         esac
@@ -321,6 +343,8 @@ cmd_restore() {
     if [ "$TM_DRY_RUN" = 0 ]; then
         tm_info "Активна тема у .current не змінена"
     fi
+
+    return "$rc"
 }
 
 # Створює похідну палітру: копіює базову та оновлює THEME_SLUG/THEME_LABEL.
@@ -360,6 +384,10 @@ cmd_new() {
         tm_err "Назва має бути slug: a-z, 0-9, -"
         return 2
     }
+    [[ "$from" =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+        tm_err "Базова палітра має бути slug: a-z, 0-9, -"
+        return 2
+    }
 
     local src dst
     src="$(tm_palette_file "$from")"
@@ -374,13 +402,20 @@ cmd_new() {
         return 1
     }
 
-    cp "$src" "$dst"
+    cp -- "$src" "$dst" || {
+        tm_err "Не вдалося скопіювати $src → $dst"
+        return 1
+    }
     local label="$name"
-    sed -i \
+    if ! sed -i \
         -e "s/^THEME_SLUG=.*/THEME_SLUG=\"$name\"/" \
         -e "s/^THEME_LABEL=.*/THEME_LABEL=\"$label\"/" \
         -e "1,8s/^# Палітра:.*/# Палітра: $label (похідна від $from)/" \
-        "$dst"
+        "$dst"; then
+        rm -f -- "$dst"
+        tm_err "Не вдалося оновити $dst"
+        return 1
+    fi
     tm_ok "Створено палітру: $dst"
     tm_info "Відредагуйте кольори та виконайте: theme apply $name"
 }

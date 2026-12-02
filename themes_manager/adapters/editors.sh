@@ -9,19 +9,9 @@
 # Використання: tm_nvim_replace_table <file> <regex-початку> <заміна>
 tm_nvim_replace_table() {
     local file="$1" start="$2" replacement="$3"
-    local content
 
     [ -f "$file" ] || return 1
-    grep -qF "$replacement" "$file" 2>/dev/null && return 0
-
-    content="$(awk -v re="$start" -v rep="$replacement" '
-        $0 ~ re && !done { print rep; skip = 1; done = 1; next }
-        skip && /^\}/ { skip = 0; next }
-        skip { next }
-        { print }
-    ' "$file")"
-
-    tm_write_file "$file" "$content" nvim
+    tm_lua_replace_assignment "$file" "$start" "$replacement" nvim
 }
 
 # Neovim: генерує lua/config/palette.lua і colors/themes-manager-<slug>.lua,
@@ -29,8 +19,8 @@ tm_nvim_replace_table() {
 # створює порожній plugins/colorscheme.lua і підключає тему в init.lua.
 # Прозорість регулюється vim.g.transparent_background в options.lua.
 tm_apply_nvim() {
-    local dir slug begin end content
-    dir="$TM_CONFIG_HOME/nvim"
+    local dir slug begin end
+    dir="$(tm_app_config_dir nvim)"
     slug="themes-manager-$TM_THEME_SLUG"
     begin="-- >>> themes_manager >>>"
     end="-- <<< themes_manager <<<"
@@ -43,27 +33,27 @@ tm_apply_nvim() {
     tm_render "$TM_ROOT/templates/nvim/palette.lua" "$dir/lua/config/palette.lua" nvim || return 1
     tm_render "$TM_ROOT/templates/nvim/colors.lua" "$dir/colors/$slug.lua" nvim || return 1
 
-    tm_nvim_replace_table "$dir/lua/config/float_appearance.lua" \
-        '^local palette = [{]' 'local palette = require("config.palette")'
-
-    tm_nvim_replace_table "$dir/lua/plugins/ui.lua" \
-        '^local colors = [{]' 'local colors = require("config.palette")'
-    if [ -f "$dir/lua/plugins/ui.lua" ]; then
-        content="$(cat -- "$dir/lua/plugins/ui.lua")"
-        content="${content/fg = \"#D8DEE9\"/fg = colors.fg}"
-        content="${content/bg = \"#3B4252\"/bg = colors.status_bg}"
-        tm_write_file "$dir/lua/plugins/ui.lua" "$content" nvim
+    if [ -f "$dir/lua/config/float_appearance.lua" ]; then
+        tm_nvim_replace_table "$dir/lua/config/float_appearance.lua" \
+            '^local palette = [{]' 'local palette = require("config.palette")' || return 1
     fi
 
-    tm_nvim_replace_table "$dir/lua/plugins/bufferline.lua" \
-        '^local colors = [{]' 'local colors = require("config.palette")'
+    if [ -f "$dir/lua/plugins/ui.lua" ]; then
+        tm_nvim_replace_table "$dir/lua/plugins/ui.lua" \
+            '^local colors = [{]' 'local colors = require("config.palette")' || return 1
+    fi
+
+    if [ -f "$dir/lua/plugins/bufferline.lua" ]; then
+        tm_nvim_replace_table "$dir/lua/plugins/bufferline.lua" \
+            '^local colors = [{]' 'local colors = require("config.palette")' || return 1
+    fi
 
     tm_write_file "$dir/lua/plugins/colorscheme.lua" \
         "-- Згенеровано themes_manager: тема завантажується з init.lua
-return {}" nvim
+return {}" nvim || return 1
 
     tm_upsert_marker "$dir/init.lua" "$begin" "$end" \
-        "vim.cmd.colorscheme(\"$slug\")" nvim
+        "vim.cmd.colorscheme(\"$slug\")" nvim || return 1
 }
 
 # opencode: генерує JSON-тему, перевіряє її через jq (якщо є)
@@ -71,8 +61,8 @@ return {}" nvim
 # але cli.json не оновлюється (WARN, не помилка).
 tm_apply_opencode() {
     local dir config name theme_file tmp
-    dir="$TM_CONFIG_HOME/opencode"
-    config="$dir/cli.json"
+    dir="$(tm_app_config_dir opencode)"
+    config="$(tm_app_config_file opencode)"
     name="themes-manager-$TM_THEME_SLUG"
     theme_file="$dir/themes/$name.json"
 
@@ -99,10 +89,12 @@ tm_apply_opencode() {
         tm_write_file "$config" "{}" opencode || return 1
     fi
 
-    tmp="$(jq --arg n "$name" '.theme = {name: $n, mode: "dark"}' "$config" 2>/dev/null)" || {
+    tmp="$(jq --arg n "$name" --arg m "$TM_THEME_MODE" '
+        .theme = ((.theme // {}) | .name = $n | .mode = $m)
+    ' "$config" 2>/dev/null)" || {
         tm_err "opencode: не вдалося оновити $config"
         return 1
     }
 
-    tm_write_file "$config" "$tmp" opencode
+    tm_write_file "$config" "$tmp" opencode || return 1
 }

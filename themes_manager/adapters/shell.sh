@@ -6,8 +6,8 @@
 # bat: генерує .tmTheme, прописує --theme у config і перебудовує кеш.
 tm_apply_bat() {
     local dir config theme_name theme_file
-    dir="${BAT_CONFIG_DIR:-$TM_CONFIG_HOME/bat}"
-    config="$dir/config"
+    dir="$(tm_app_config_dir bat)"
+    config="$(tm_app_config_file bat)"
     theme_name="themes-manager-$TM_THEME_SLUG"
     theme_file="$dir/themes/$theme_name.tmTheme"
 
@@ -30,7 +30,7 @@ tm_apply_bat() {
 # eza: генерує theme.yml, який eza підхоплює автоматично.
 tm_apply_eza() {
     local dir
-    dir="${EZA_CONFIG_DIR:-$TM_CONFIG_HOME/eza}"
+    dir="$(tm_app_config_dir eza)"
     tm_render "$TM_ROOT/templates/eza/theme.yml" "$dir/theme.yml" eza
 }
 
@@ -38,25 +38,14 @@ tm_apply_eza() {
 # Існуючі кольори користувача не видаляються — нові дописуються.
 tm_apply_fzf() {
     local dir config colors begin end
-    dir="$TM_CONFIG_HOME/fzf"
-    config="$dir/fzf.zsh"
+    dir="$(tm_app_config_dir fzf)"
+    config="$(tm_app_config_file fzf)"
     begin="# >>> themes_manager >>>"
     end="# <<< themes_manager <<<"
 
     [ -f "$config" ] || { tm_skip "fzf: немає $config"; return 0; }
 
-    colors="--color=fg:@FG@,bg:@BG@,hl:@ACCENT@,fg+:@FG_BRIGHT@,bg+:@SURFACE@"
-    colors="$colors,hl+:@ACCENT_ALT@,info:@YELLOW@,prompt:@GREEN@,pointer:@ACCENT@"
-    colors="$colors,marker:@RED@,spinner:@YELLOW@,header:@MUTED@,border:@BORDER@"
-    colors="$colors,label:@BLUE@,preview-bg:@BG_ALT@,preview-border:@BORDER@"
-    colors="$colors,query:@FG@,disabled:@MUTED@,gutter:@BG@"
-    colors="$(printf '%s' "$colors" | sed \
-        -e "s|@FG@|$FG|g" -e "s|@BG@|$BG|g" -e "s|@ACCENT@|$ACCENT|g" \
-        -e "s|@FG_BRIGHT@|$FG_BRIGHT|g" -e "s|@SURFACE@|$SURFACE|g" \
-        -e "s|@ACCENT_ALT@|$ACCENT_ALT|g" -e "s|@YELLOW@|$YELLOW|g" \
-        -e "s|@GREEN@|$GREEN|g" -e "s|@RED@|$RED|g" \
-        -e "s|@MUTED@|$MUTED|g" -e "s|@BORDER@|$BORDER|g" \
-        -e "s|@BLUE@|$BLUE|g" -e "s|@BG_ALT@|$BG_ALT|g")"
+    colors="$(tm_render_string "$TM_ROOT/templates/fzf/colors.txt")" || return 1
 
     local block
     block="if [ -z \"\${FZF_TM_APPLIED:-}\" ]; then
@@ -64,44 +53,84 @@ tm_apply_fzf() {
     FZF_TM_APPLIED=1
 fi"
 
-    tm_upsert_marker "$config" "$begin" "$end" "$block" fzf
+    tm_upsert_marker "$config" "$begin" "$end" "$block" fzf || return 1
 }
 
 # starship: замінює всі секції [palettes.*] на одну згенеровану
 # палітру themes-manager і вмикає її через palette = "themes-manager".
 tm_apply_starship() {
-    local dir config palette_block content
-    dir="$TM_CONFIG_HOME/starship"
-    config="${STARSHIP_CONFIG:-$dir/starship.toml}"
+    local config palette_block content begin end
+    config="$(tm_app_config_file starship)"
+    begin="# >>> themes_manager >>>"
+    end="# <<< themes_manager <<<"
 
     [ -f "$config" ] || { tm_skip "starship: немає $config"; return 0; }
 
     palette_block="$(tm_render_string "$TM_ROOT/templates/starship/palette.toml")" || return 1
 
     content="$(cat -- "$config")"
-    if ! printf '%s\n' "$content" | grep -q '^palette[[:space:]]*='; then
-        content="palette = \"themes-manager\""$'\n'"$content"
+
+    # Наш блок завжди перегенеровується: прибираємо його разом з маркерами.
+    # Якщо кінцевого маркера немає — відмовляємось працювати з файлом,
+    # щоб не знищити вміст після початкового маркера.
+    if tm_has_marker "$config" "$begin"; then
+        content="$(printf '%s\n' "$content" | awk -v b="$begin" -v e="$end" '
+            function trim(s) {
+                sub(/^[ \t]+/, "", s)
+                sub(/[ \t]+$/, "", s)
+                return s
+            }
+            {
+                line = trim($0)
+                if (!inblk && !done && line == b) { inblk = 1; done = 1; next }
+                if (inblk) {
+                    if (line == e) { inblk = 0 }
+                    next
+                }
+                print
+            }
+            END { if (inblk) exit 3 }
+        ')" || {
+            tm_err "starship: у $config немає кінцевого маркера «$end» — файл не змінено"
+            return 1
+        }
     fi
 
+    # Прибираємо всі секції [palettes.*]: активна палітра завжди наша.
     content="$(printf '%s\n' "$content" | awk '
-        /^# >>> themes_manager >>>/ { inmark = 1; next }
-        inmark { if ($0 == "# <<< themes_manager <<<") inmark = 0; next }
-        /^\[palettes\./ { skip = 1; next }
-        skip && /^\[/ { skip = 0 }
+        /^[[:space:]]*\[palettes\./ { skip = 1; next }
+        skip && /^[[:space:]]*\[/ { skip = 0 }
         skip { next }
-        /^palette[[:space:]]*=/ && !done { print "palette = \"themes-manager\""; done = 1; next }
         { print }
     ')"
 
-    content="$content"$'\n\n'"# >>> themes_manager >>>"$'\n'"$palette_block"$'\n'"# <<< themes_manager <<<"
-    tm_write_file "$config" "$content" starship
+    # Вмикаємо палітру рівно один раз.
+    if printf '%s\n' "$content" | grep -qE '^[[:space:]]*palette[[:space:]]*='; then
+        content="$(printf '%s\n' "$content" | awk '
+            !done && /^[[:space:]]*palette[[:space:]]*=/ {
+                print "palette = \"themes-manager\""
+                done = 1
+                next
+            }
+            { print }
+        ')"
+    else
+        content="palette = \"themes-manager\""$'\n'"$content"
+    fi
+
+    if [ -n "$content" ]; then
+        content="$content"$'\n\n'"$begin"$'\n'"$palette_block"$'\n'"$end"
+    else
+        content="$begin"$'\n'"$palette_block"$'\n'"$end"
+    fi
+    tm_write_file "$config" "$content" starship || return 1
 }
 
 # zsh: генерує colors.zsh, підключає його в plugins.zsh,
 # прибирає старі ZSH_NORDIC_* змінні та оновлює індикатори режимів.
 tm_apply_zsh() {
-    local dir colors_file plugins begin end content
-    dir="$TM_CONFIG_HOME/zsh"
+    local dir colors_file plugins begin end content source_line
+    dir="$(tm_app_config_dir zsh)"
     colors_file="$dir/colors.zsh"
     plugins="$dir/plugins.zsh"
     begin="# >>> themes_manager >>>"
@@ -111,33 +140,28 @@ tm_apply_zsh() {
 
     [ -f "$plugins" ] || { tm_skip "zsh: немає $plugins"; return 0; }
 
-    if ! grep -qF "$begin" "$plugins" 2>/dev/null; then
-        content="$(awk -v b="$begin" -v e="$end" '
-            /^typeset -g ZSH_NORDIC_/ && !done {
-                print b
-                print "source \"$ZSH_CONFIG_DIR/colors.zsh\""
-                print e
-                done = 1
-                next
-            }
-            /^typeset -g ZSH_NORDIC_/ { next }
-            { print }
-        ' "$plugins")"
-        tm_write_file "$plugins" "$content" zsh || return 1
-    fi
+    # Прибираємо змінні з попередньої версії адаптера: тепер кольори
+    # задає згенерований colors.zsh.
+    content="$(awk '/^[[:space:]]*typeset -g ZSH_NORDIC_/ { next } { print }' "$plugins")"
+    tm_write_file "$plugins" "$content" zsh || return 1
 
-    tm_upsert_marker "$plugins" "$begin" "$end" 'source "$ZSH_CONFIG_DIR/colors.zsh"' zsh || return 1
+    # Абсолютний шлях, але з повагою до ZSH_CONFIG_DIR, якщо він є.
+    source_line="source \"\${ZSH_CONFIG_DIR:-$dir}/colors.zsh\""
+    tm_upsert_marker "$plugins" "$begin" "$end" "$source_line" zsh || return 1
 
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_VIINS=' \
-        '    MODE_INDICATOR_VIINS="%F{${ZSH_NORDIC_GREEN}}[INSERT]%f"' zsh
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_VICMD=' \
-        '    MODE_INDICATOR_VICMD="%F{${ZSH_NORDIC_PURPLE}}[NORMAL]%f"' zsh
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_REPLACE=' \
-        '    MODE_INDICATOR_REPLACE="%F{${ZSH_NORDIC_YELLOW}}[REPLACE]%f"' zsh
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_SEARCH=' \
-        '    MODE_INDICATOR_SEARCH="%F{${ZSH_NORDIC_CYAN}}[SEARCH]%f"' zsh
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_VISUAL=' \
-        '    MODE_INDICATOR_VISUAL="%F{${ZSH_NORDIC_MAGENTA}}[VISUAL]%f"' zsh
-    tm_replace_line "$plugins" '^[[:space:]]*MODE_INDICATOR_VLINE=' \
-        '    MODE_INDICATOR_VLINE="%F{${ZSH_NORDIC_MAGENTA}}[V-LINE]%f"' zsh
+    # Індикатори режимів оновлюються, лише якщо вони є в конфігу.
+    local key val
+    while IFS='|' read -r key val; do
+        [ -n "$key" ] || continue
+        if grep -qE "^[[:space:]]*${key}=" "$plugins"; then
+            tm_replace_line "$plugins" "^[[:space:]]*${key}=" "$val" zsh || return 1
+        fi
+    done <<'EOF'
+MODE_INDICATOR_VIINS|    MODE_INDICATOR_VIINS="%F{${ZSH_NORDIC_GREEN}}[INSERT]%f"
+MODE_INDICATOR_VICMD|    MODE_INDICATOR_VICMD="%F{${ZSH_NORDIC_PURPLE}}[NORMAL]%f"
+MODE_INDICATOR_REPLACE|    MODE_INDICATOR_REPLACE="%F{${ZSH_NORDIC_YELLOW}}[REPLACE]%f"
+MODE_INDICATOR_SEARCH|    MODE_INDICATOR_SEARCH="%F{${ZSH_NORDIC_CYAN}}[SEARCH]%f"
+MODE_INDICATOR_VISUAL|    MODE_INDICATOR_VISUAL="%F{${ZSH_NORDIC_MAGENTA}}[VISUAL]%f"
+MODE_INDICATOR_VLINE|    MODE_INDICATOR_VLINE="%F{${ZSH_NORDIC_MAGENTA}}[V-LINE]%f"
+EOF
 }

@@ -27,15 +27,23 @@ tm_app_cmd_available() {
     command -v "$cmd" >/dev/null 2>&1
 }
 
-# Каталог конфігурації додатка всередині $TM_CONFIG_HOME.
+# Каталог конфігурації додатка.
+# Враховуються змінні середовища, які підтримують самі додатки,
+# щоб виявлення і запис завжди вказували на один і той самий шлях.
 tm_app_config_dir() {
-    printf '%s/%s\n' "$TM_CONFIG_HOME" "$1"
+    case "$1" in
+        bat) printf '%s\n' "${BAT_CONFIG_DIR:-$TM_CONFIG_HOME/bat}" ;;
+        eza) printf '%s\n' "${EZA_CONFIG_DIR:-$TM_CONFIG_HOME/eza}" ;;
+        kitty) printf '%s\n' "${KITTY_CONFIG_DIRECTORY:-$TM_CONFIG_HOME/kitty}" ;;
+        starship) printf '%s\n' "$(dirname -- "${STARSHIP_CONFIG:-$TM_CONFIG_HOME/starship/starship.toml}")" ;;
+        *) printf '%s/%s\n' "$TM_CONFIG_HOME" "$1" ;;
+    esac
 }
 
 # Головний файл конфігурації, наявність якого означає «додаток налаштований».
 tm_app_config_file() {
     local app="$1" dir
-    dir="$(tm_app_config_dir "$app")"
+    dir="$(tm_app_config_dir "$app")" || return 1
 
     case "$app" in
         bat) printf '%s/config\n' "$dir" ;;
@@ -46,7 +54,7 @@ tm_app_config_file() {
         luciole) printf '%s/colors.toml\n' "$dir" ;;
         mc) printf '%s/ini\n' "$dir" ;;
         nvim) printf '%s/init.lua\n' "$dir" ;;
-        starship) printf '%s/starship.toml\n' "$dir" ;;
+        starship) printf '%s\n' "${STARSHIP_CONFIG:-$dir/starship.toml}" ;;
         opencode) printf '%s/cli.json\n' "$dir" ;;
         superfile) printf '%s/config.toml\n' "$dir" ;;
         wezterm) printf '%s/wezterm.lua\n' "$dir" ;;
@@ -62,30 +70,6 @@ tm_app_detected() {
     file="$(tm_app_config_file "$app")"
 
     [ -d "$dir" ] && [ -f "$file" ]
-}
-
-# Перелік шляхів, які змінює адаптер (для документації/діагностики).
-# Кілька шляхів розділені символом |.
-tm_app_targets() {
-    local app="$1" dir
-    dir="$(tm_app_config_dir "$app")"
-
-    case "$app" in
-        bat) printf '%s/themes\n' "$dir" ;;
-        eza) printf '%s/theme.yml\n' "$dir" ;;
-        fzf) printf '%s/fzf.zsh\n' "$dir" ;;
-        ghostty) printf '%s/themes\n' "$dir" ;;
-        kitty) printf '%s/themes\n' "$dir" ;;
-        luciole) printf '%s/colors.toml\n' "$dir" ;;
-        mc) printf '%s|%s\n' "$dir/ini" "$TM_DATA_HOME/mc/skins" ;;
-        nvim) printf '%s/lua/config/palette.lua|%s/colors|%s/lua/plugins/colorscheme.lua\n' "$dir" "$dir" "$dir" ;;
-        starship) printf '%s/starship.toml\n' "$dir" ;;
-        opencode) printf '%s/cli.json|%s/themes\n' "$dir" "$dir" ;;
-        superfile) printf '%s/config.toml|%s/theme\n' "$dir" "$dir" ;;
-        wezterm) printf '%s/colors.lua|%s/appearance.lua\n' "$dir" "$dir" ;;
-        yazi) printf '%s/theme.toml|%s/flavors\n' "$dir" "$dir" ;;
-        zsh) printf '%s/plugins.zsh|%s/colors.zsh\n' "$dir" "$dir" ;;
-    esac
 }
 
 # Друкує стан кожного додатка: OK / WARN / SKIP.

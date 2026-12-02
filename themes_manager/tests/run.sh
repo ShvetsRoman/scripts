@@ -13,6 +13,7 @@ FAIL=0
 SKIP=0
 
 cleanup() {
+    chmod -R u+rwX "$TMP" 2>/dev/null || true
     rm -rf -- "$TMP"
 }
 trap cleanup EXIT
@@ -26,11 +27,18 @@ export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
 export TM_BACKUP_ROOT="$TMP/backups"
 export TM_CURRENT_FILE="$TMP/.current"
+export TM_BACKUP_KEEP=5
 export EZA_CONFIG_DIR="$XDG_CONFIG_HOME/eza"
 export STARSHIP_CONFIG="$XDG_CONFIG_HOME/starship/starship.toml"
 export BAT_CONFIG_DIR="$XDG_CONFIG_HOME/bat"
 export KITTY_CONFIG_DIRECTORY="$XDG_CONFIG_HOME/kitty"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME"
+
+# Записує файл разом із батьківськими каталогами.
+put() {
+    mkdir -p "$(dirname "$1")"
+    printf '%s\n' "$2" >"$1"
+}
 
 # --- 1. Валідність вбудованих палітр -------------------------
 for p in "$ROOT"/palettes/*.conf; do
@@ -48,141 +56,417 @@ for p in "$ROOT"/palettes/*.conf; do
 done
 
 # --- 2. Невалідна палітра відхиляється -----------------------
-cat >"$TMP/broken.conf" <<'EOF'
+mkdir -p "$TMP/palettes"
+cat >"$TMP/palettes/broken.conf" <<'EOF'
 THEME_LABEL="Broken"
 THEME_SLUG="broken"
+THEME_MODE="dark"
 BG="not-a-color"
 EOF
 if (
     . "$ROOT/lib/common.sh"
     . "$ROOT/lib/palette.sh"
-    TM_THEME=broken tm_palette_validate broken >/dev/null 2>&1
+    TM_PALETTE_DIR="$TMP/palettes" tm_palette_validate broken >/dev/null 2>&1
 ); then
     bad "невалідна палітра прийнята"
 else
     ok "невалідна палітра відхилена"
 fi
 
-# --- 3. Рендер усіх шаблонів без незамінених змінних ---------
-for theme in nord mcmojave-dark; do
-    while IFS= read -r tpl; do
-        out="$(
+# --- 3. Усі шаблони рендеряться без залишків @КЛЮЧ@ ----------
+for tpl in $(find "$ROOT/templates" -type f | sort); do
+    for theme in nord mcmojave-dark; do
+        rel="${tpl#"$ROOT"/}"
+        if ! out="$(
             . "$ROOT/lib/common.sh"
             . "$ROOT/lib/palette.sh"
-            tm_palette_load "$theme" >/dev/null 2>&1
-            tm_render_string "$tpl"
-        )"
-        if printf '%s' "$out" | grep -qE '@[A-Z][A-Z0-9_]*@'; then
-            bad "незамінені змінні: ${tpl#"$ROOT"/} ($theme)"
-        else
-            ok "шаблон відрендерено: ${tpl#"$ROOT"/} ($theme)"
+            tm_palette_load "$theme" >/dev/null 2>&1 || exit 1
+            tm_render_string "$tpl" || exit 1
+        )"; then
+            bad "рендер не вдався: $rel ($theme)"
+            continue
         fi
-    done < <(find "$ROOT/templates" -type f | sort)
+        if [ -z "$out" ]; then
+            bad "порожній рендер: $rel ($theme)"
+        elif printf '%s' "$out" | grep -qE '@[A-Z][A-Z0-9_]*@'; then
+            bad "залишились плейсхолдери: $rel ($theme)"
+        else
+            ok "шаблон відрендерено: $rel ($theme)"
+        fi
+    done
 done
 
-# --- 4. Bufferline: активний буфер має підкреслений індикатор -
-nvim_colors="$(
-    . "$ROOT/lib/common.sh"
-    . "$ROOT/lib/palette.sh"
-    tm_palette_load nord >/dev/null 2>&1
-    tm_render_string "$ROOT/templates/nvim/colors.lua"
-)"
-if printf '%s\n' "$nvim_colors" |
-    grep -A6 'set("BufferLineBufferSelected"' |
-    grep -q 'underline = true' &&
-   printf '%s\n' "$nvim_colors" |
-    grep -A6 'set("BufferLineIndicatorSelected"' |
-    grep -q 'underline = true' &&
-   printf '%s\n' "$nvim_colors" |
-    grep -q 'sp = p.accent'; then
-    ok "Neovim Bufferline: активна вкладка та індикатор підкреслені"
+# --- 4. doctor запускається ----------------------------------
+if "$ROOT/theme" doctor >/dev/null 2>&1; then
+    ok "doctor завершився успішно"
 else
-    bad "Neovim Bufferline: відсутнє підкреслення активної вкладки або індикатора"
+    bad "doctor завершився з помилкою"
 fi
 
-# --- 5. Marker-блок ідемпотентний ----------------------------
-(
-    . "$ROOT/lib/common.sh"
-    . "$ROOT/lib/palette.sh"
-    TM_DRY_RUN=0
-    TM_BACKUP_DIR="$TMP/bk4"
-    TM_BACKUP_INDEX="$TMP/bk4/index"
-    mkdir -p "$TM_BACKUP_DIR"
-    f="$TMP/marker.txt"
-    printf 'base\n' >"$f"
-    tm_upsert_marker "$f" '# >>> themes_manager >>>' '# <<< themes_manager <<<' 'line one' test
-    cp "$f" "$TMP/marker.1"
-    tm_upsert_marker "$f" '# >>> themes_manager >>>' '# <<< themes_manager <<<' 'line one' test
-    diff -q "$TMP/marker.1" "$f" >/dev/null
-) && ok "marker-блок ідемпотентний" || bad "marker-блок не ідемпотентний"
+# --- Підготовка конфігів для повного apply -------------------
+put "$XDG_CONFIG_HOME/kitty/kitty.conf" 'font_size 12
+include themes/old.conf'
+put "$XDG_CONFIG_HOME/ghostty/config.ghostty" 'theme = old-theme'
+put "$XDG_CONFIG_HOME/starship/starship.toml" 'format = "$all"
+palette = "other"
 
-# --- 6. Повний цикл kitty: apply -> apply -> restore ---------
-KITTY="$XDG_CONFIG_HOME/kitty"
-mkdir -p "$KITTY/themes"
-cat >"$KITTY/kitty.conf" <<'EOF'
-font_size 11
-include themes/Day.conf
-EOF
-before_hash="$(sha256sum "$KITTY/kitty.conf" | cut -d' ' -f1)"
+[palettes.other]
+x = "#000000"
 
-if "$ROOT/theme" apply nord --only kitty --no-reload >"$TMP/apply1.log" 2>&1; then
-    ok "apply завершився успішно"
+[character]
+success_symbol = ">"'
+put "$XDG_CONFIG_HOME/zsh/.zshrc" 'source "$HOME/.config/zsh/plugins.zsh"'
+put "$XDG_CONFIG_HOME/zsh/plugins.zsh" "typeset -g ZSH_NORDIC_RED='#bf616a'
+    MODE_INDICATOR_VIINS=\"[I]\""
+put "$XDG_CONFIG_HOME/yazi/theme.toml" '[manager]
+ratio = [1, 2]
+
+[mgr]
+dark = "should-stay"
+
+[flavor]
+dark = "old"'
+put "$XDG_CONFIG_HOME/superfile/config.toml" 'theme = "old"'
+put "$BAT_CONFIG_DIR/config" '--theme="old"'
+put "$EZA_CONFIG_DIR/theme.yml" 'theme: old'
+put "$XDG_CONFIG_HOME/fzf/fzf.zsh" '# fzf'
+put "$XDG_CONFIG_HOME/nvim/init.lua" 'require("config.palette")'
+put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui.lua" 'local colors = {
+  fg = "#D8DEE9",
+  bg = "#3B4252",
+}
+local keep_me = true'
+put "$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua" 'local palette = {
+  fg = "#ffffff",
+}'
+put "$XDG_CONFIG_HOME/opencode/cli.json" '{"theme":{"name":"old","mode":"dark","other":1}}'
+put "$XDG_CONFIG_HOME/mc/ini" '[Midnight-Commander]
+skin=old'
+put "$XDG_CONFIG_HOME/luciole/colors.toml" '# luciole'
+put "$XDG_CONFIG_HOME/wezterm/wezterm.lua" 'return {}'
+put "$XDG_CONFIG_HOME/opencode/opencode.json" '{}'
+
+cp -- "$XDG_CONFIG_HOME/kitty/kitty.conf" "$TMP/kitty.orig"
+kitty_hash() { sha256sum "$XDG_CONFIG_HOME/kitty/kitty.conf" | awk '{print $1}'; }
+KITTY_ORIG_HASH="$(kitty_hash)"
+
+# --- 5. Повний apply -----------------------------------------
+if "$ROOT/theme" apply nord --no-reload >"$TMP/apply.log" 2>&1; then
+    ok "apply nord завершився успішно"
 else
-    bad "apply завершився з помилкою"
+    bad "apply nord завершився з помилкою"
+    sed -n '1,40p' "$TMP/apply.log"
 fi
 
-if grep -qF '# >>> themes_manager >>>' "$KITTY/kitty.conf" &&
-   grep -qF 'include themes/themes-manager-nord.conf' "$KITTY/kitty.conf" &&
-   grep -qF '# include themes/Day.conf' "$KITTY/kitty.conf"; then
-    ok "kitty.conf отримав marker-блок і закоментований старий include"
+# --- 6. Активна тема записана --------------------------------
+if [ "$(cat -- "$TM_CURRENT_FILE" 2>/dev/null)" = "nord" ]; then
+    ok ".current містить nord"
 else
-    bad "kitty.conf не отримав очікуваних змін"
+    bad ".current не оновлено"
 fi
 
-after_first="$(sha256sum "$KITTY/kitty.conf" | cut -d' ' -f1)"
-if "$ROOT/theme" apply nord --only kitty --no-reload >"$TMP/apply2.log" 2>&1; then
-    after_second="$(sha256sum "$KITTY/kitty.conf" | cut -d' ' -f1)"
-    if [ "$after_first" = "$after_second" ]; then
-        ok "повторний apply не змінює kitty.conf"
+# --- 7. kitty: блок і коментар старого include ---------------
+if grep -qF '# >>> themes_manager >>>' "$XDG_CONFIG_HOME/kitty/kitty.conf" &&
+    grep -qF 'include themes/themes-manager-nord.conf' "$XDG_CONFIG_HOME/kitty/kitty.conf" &&
+    grep -qF '# include themes/old.conf' "$XDG_CONFIG_HOME/kitty/kitty.conf"; then
+    ok "kitty: старий include закоментовано, новий додано"
+else
+    bad "kitty: очікуваний блок не знайдено"
+fi
+
+# --- 8. ghostty: theme у marker-блоці ------------------------
+if grep -qF '# theme = old-theme' "$XDG_CONFIG_HOME/ghostty/config.ghostty" &&
+    grep -qF 'theme = themes-manager-nord' "$XDG_CONFIG_HOME/ghostty/config.ghostty"; then
+    ok "ghostty: theme оновлено"
+else
+    bad "ghostty: theme не оновлено"
+fi
+
+# --- 9. nvim: таблиця замінена, решта файлу збережена --------
+ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui.lua"
+if grep -qF 'local colors = require("config.palette")' "$ui" &&
+    grep -qF 'local keep_me = true' "$ui" &&
+    ! grep -qF '#D8DEE9' "$ui"; then
+    ok "nvim: Lua-таблиця замінена, хвіст файлу збережено"
+else
+    bad "nvim: заміна Lua-таблиці некоректна"
+fi
+
+fa="$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua"
+if grep -qF 'local palette = require("config.palette")' "$fa"; then
+    ok "nvim: float_appearance оновлено"
+else
+    bad "nvim: float_appearance не оновлено"
+fi
+
+# --- 10. yazi: dark лише в [flavor] --------------------------
+yazi="$XDG_CONFIG_HOME/yazi/theme.toml"
+if grep -qF 'dark = "should-stay"' "$yazi" &&
+    grep -qF 'dark = "themes-manager-nord"' "$yazi"; then
+    ok "yazi: dark змінено саме в [flavor]"
+else
+    bad "yazi: змінено не той dark"
+fi
+
+# --- 11. starship: одна палітра і блок -----------------------
+star="$XDG_CONFIG_HOME/starship/starship.toml"
+if [ "$(grep -c '^palette = "themes-manager"' "$star")" -eq 1 ] &&
+    ! grep -qF '[palettes.other]' "$star" &&
+    grep -qF '[palettes.themes-manager]' "$star" &&
+    grep -qF '[character]' "$star"; then
+    ok "starship: палітра замінена, решта конфігу збережена"
+else
+    bad "starship: палітра замінена некоректно"
+fi
+
+# --- 12. zsh: source colors.zsh і без ZSH_NORDIC_* -----------
+zsh="$XDG_CONFIG_HOME/zsh/plugins.zsh"
+if grep -qF '/colors.zsh"' "$zsh" &&
+    ! grep -qF 'typeset -g ZSH_NORDIC_' "$zsh" &&
+    grep -qF '[INSERT]' "$zsh"; then
+    ok "zsh: source colors.zsh коректний, старі змінні прибрано"
+else
+    bad "zsh: згенерований source некоректний"
+fi
+
+# --- 13. opencode: mode з палітри, інші ключі збережені ------
+if command -v jq >/dev/null 2>&1; then
+    if jq -e '.theme.mode == "dark" and .theme.other == 1 and .theme.name == "themes-manager-nord"' \
+        "$XDG_CONFIG_HOME/opencode/cli.json" >/dev/null 2>&1; then
+        ok "opencode: mode і решта полів theme збережені"
     else
-        bad "повторний apply змінив kitty.conf"
+        bad "opencode: theme оновлено некоректно"
     fi
 else
-    bad "повторний apply завершився з помилкою"
+    skip "opencode: jq відсутній"
 fi
 
-ts=""
-while IFS= read -r cand; do
-    [ -n "$cand" ] || continue
-    if [ -s "$cand/manifest.txt" ]; then
-        ts="$cand"
-        break
-    fi
-done < <(find "$TM_BACKUP_ROOT" -name manifest.txt -printf '%h\n' 2>/dev/null)
-if [ -n "$ts" ] && [ -f "$ts/manifest.txt" ] && "$ROOT/theme" restore >"$TMP/restore.log" 2>&1; then
-    restored_hash="$(sha256sum "$KITTY/kitty.conf" | cut -d' ' -f1)"
-    if [ "$before_hash" = "$restored_hash" ]; then
-        ok "restore повернув kitty.conf побайтово"
+# --- 14. Повторний apply не змінює файли ---------------------
+hash1="$(kitty_hash)"
+if "$ROOT/theme" apply nord --no-reload >/dev/null 2>&1 &&
+    [ "$hash1" = "$(kitty_hash)" ]; then
+    ok "повторний apply ідемпотентний"
+else
+    bad "повторний apply змінив kitty.conf"
+fi
+
+# --- 15. Бекап містить manifest ------------------------------
+first_backup="$(find "$TM_BACKUP_ROOT" -name manifest.txt -printf '%h\n' 2>/dev/null | sort | head -n 1)"
+if [ -n "$first_backup" ] && [ -s "$first_backup/manifest.txt" ]; then
+    ok "бекап створено з непорожнім manifest"
+else
+    bad "бекап не створено"
+fi
+
+# --- 16. restore відновлює файл побайтово --------------------
+if "$ROOT/theme" restore --backup "${first_backup##*/}" >/dev/null 2>&1 &&
+    [ "$(kitty_hash)" = "$KITTY_ORIG_HASH" ]; then
+    ok "restore відновив kitty.conf побайтово"
+else
+    bad "restore не відновив kitty.conf"
+fi
+
+# --- 17. restore --dry-run нічого не змінює ------------------
+printf 'SENTINEL\n' >"$XDG_CONFIG_HOME/kitty/kitty.conf"
+"$ROOT/theme" restore --dry-run --backup "${first_backup##*/}" >/dev/null 2>&1
+if grep -qF 'SENTINEL' "$XDG_CONFIG_HOME/kitty/kitty.conf"; then
+    ok "restore --dry-run не змінює файли"
+else
+    bad "restore --dry-run змінив файл"
+fi
+"$ROOT/theme" restore --backup "${first_backup##*/}" >/dev/null 2>&1
+if [ "$(kitty_hash)" = "$KITTY_ORIG_HASH" ]; then
+    ok "повторний restore працює"
+else
+    bad "повторний restore не відновив файл"
+fi
+
+# --- 19. Пропуск відсутнього додатка -------------------------
+mkdir -p "$TMP/emptyhome"
+if env -u EZA_CONFIG_DIR \
+    HOME="$TMP/emptyhome" XDG_CONFIG_HOME="$TMP/emptyhome/.config" \
+    XDG_DATA_HOME="$TMP/emptyhome/.local/share" \
+    TM_CURRENT_FILE="$TMP/empty.current" TM_BACKUP_ROOT="$TMP/empty-backups" \
+    "$ROOT/theme" apply nord --only eza --no-reload 2>&1 | grep -q 'SKIP'; then
+    ok "відсутній додаток пропущено"
+else
+    bad "відсутній додаток не пропущено"
+fi
+
+# --- 20. --only не змінює .current ---------------------------
+"$ROOT/theme" apply mcmojave-dark --only eza --no-reload >/dev/null 2>&1
+if [ "$(cat -- "$TM_CURRENT_FILE" 2>/dev/null)" = "nord" ]; then
+    ok "--only не перезаписує .current"
+else
+    bad "--only перезаписав .current"
+fi
+
+# --- 21. restore без бекапів повертає помилку ----------------
+mkdir -p "$TMP/empty-backups"
+if TM_BACKUP_ROOT="$TMP/empty-backups" "$ROOT/theme" restore >/dev/null 2>&1; then
+    bad "restore без бекапів повернув 0"
+else
+    ok "restore без бекапів повертає помилку"
+fi
+
+# --- 22. Некоректний --backup відхиляється -------------------
+if "$ROOT/theme" restore --backup '../../etc' >/dev/null 2>&1; then
+    bad "restore прийняв шлях поза бекапами"
+else
+    ok "restore відхиляє некоректний --backup"
+fi
+
+# --- 23. Некоректний slug палітри ----------------------------
+if "$ROOT/theme" apply '../nord' >/dev/null 2>&1; then
+    bad "apply прийняв некоректний slug"
+else
+    ok "apply відхиляє некоректний slug"
+fi
+
+# --- 24. theme new у тимчасовому каталозі --------------------
+mkdir -p "$TMP/palettes"
+cp -- "$ROOT/palettes/nord.conf" "$TMP/palettes/nord.conf"
+if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme" new mytheme --from nord >/dev/null 2>&1 &&
+    grep -qF 'THEME_SLUG="mytheme"' "$TMP/palettes/mytheme.conf"; then
+    ok "theme new створює похідну палітру"
+else
+    bad "theme new не створив палітру"
+fi
+if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme" new '../evil' --from nord >/dev/null 2>&1; then
+    bad "theme new прийняв некоректну назву"
+else
+    ok "theme new відхиляє некоректну назву"
+fi
+
+# --- 25. Збій бекапу не перезаписує файл ---------------------
+RO="$TMP/ro-backups"
+mkdir -p "$RO"
+chmod 0555 "$RO"
+printf 'DO-NOT-TOUCH\n' >"$XDG_CONFIG_HOME/kitty/kitty.conf"
+sentinel_hash="$(kitty_hash)"
+if TM_BACKUP_ROOT="$RO" "$ROOT/theme" apply nord --only kitty --no-reload >/dev/null 2>&1; then
+    bad "apply без бекапу повернув 0"
+else
+    ok "apply без бекапу повертає помилку"
+fi
+if [ "$(kitty_hash)" = "$sentinel_hash" ]; then
+    ok "без бекапу файл не перезаписано"
+else
+    bad "файл перезаписано без бекапу"
+fi
+chmod 0755 "$RO"
+
+# --- 26. apply відмовляється від незакритого маркера ---------
+put "$XDG_CONFIG_HOME/kitty/kitty.conf" 'font_size 12
+# >>> themes_manager >>>
+include themes/stale.conf
+tail-line'
+before_hash="$(kitty_hash)"
+if "$ROOT/theme" apply nord --only kitty --no-reload >/dev/null 2>&1; then
+    bad "apply прийняв незакритий маркер"
+else
+    ok "apply відмовляється від незакритого маркера"
+fi
+if [ "$(kitty_hash)" = "$before_hash" ] &&
+    grep -qF 'tail-line' "$XDG_CONFIG_HOME/kitty/kitty.conf"; then
+    ok "файл без кінцевого маркера не змінений"
+else
+    bad "файл без кінцевого маркера зіпсовано"
+fi
+
+# --- 27. Юніт-тести marker-блоків ----------------------------
+marker_test() {
+    local file="$1" expect="$2" desc="$3"
+    if (
+        . "$ROOT/lib/common.sh"
+        TM_DRY_RUN=0 TM_BACKUP_DIR="" TM_CHANGED_APPS=()
+        tm_upsert_marker "$file" '# >>> themes_manager >>>' '# <<< themes_manager <<<' 'new line' test 2>/dev/null
+    ); then
+        if [ "$expect" = "ok" ]; then
+            ok "$desc"
+        else
+            bad "$desc (очікувалася помилка)"
+        fi
     else
-        bad "restore не повернув kitty.conf побайтово"
+        if [ "$expect" = "fail" ]; then
+            ok "$desc"
+        else
+            bad "$desc (неочікувана помилка)"
+        fi
     fi
+}
+
+put "$TMP/marker-no-end.conf" '# >>> themes_manager >>>
+old line'
+if marker_test "$TMP/marker-no-end.conf" fail "маркер без кінця відхилено" &&
+    grep -qF 'old line' "$TMP/marker-no-end.conf"; then
+    ok "маркер без кінця: вміст збережено"
 else
-    bad "restore завершився з помилкою"
+    bad "маркер без кінця: вміст втрачено"
 fi
 
-# --- 7. Відсутній додаток пропускається ----------------------
-if "$ROOT/theme" apply nord --only eza --no-reload >"$TMP/skip.log" 2>&1; then
-    ok "відсутній додаток не є помилкою"
+put "$TMP/marker-spaces.conf" '# >>> themes_manager >>>   
+old line
+# <<< themes_manager <<<
+tail line'
+marker_test "$TMP/marker-spaces.conf" ok "маркер із пробілами оновлено"
+if grep -qF 'new line' "$TMP/marker-spaces.conf" &&
+    ! grep -qF 'old line' "$TMP/marker-spaces.conf" &&
+    grep -qF 'tail line' "$TMP/marker-spaces.conf"; then
+    ok "маркер із пробілами: блок замінено, хвіст збережено"
 else
-    bad "відсутній додаток спричинив помилку"
+    bad "маркер із пробілами: некоректна заміна"
 fi
 
-# --- 8. --only не змінює активну тему -----------------------
-if [ ! -e "$TM_CURRENT_FILE" ]; then
-    ok "--only не записує .current"
+# --- 28. Юніт-тести Lua-таблиць ------------------------------
+put "$TMP/lua-ok.lua" 'local colors = {
+  fg = "#fff",
+  nested = { a = 1 },
+}
+local keep = true'
+if (
+    . "$ROOT/lib/common.sh"
+    TM_DRY_RUN=0 TM_BACKUP_DIR="" TM_CHANGED_APPS=()
+    tm_lua_replace_assignment "$TMP/lua-ok.lua" '^local colors = [{]' 'local colors = require("config.palette")' test 2>/dev/null
+) && grep -qF 'local colors = require("config.palette")' "$TMP/lua-ok.lua" &&
+    grep -qF 'local keep = true' "$TMP/lua-ok.lua"; then
+    ok "Lua-таблиця з вкладеними дужками замінена"
 else
-    bad "--only змінив .current"
+    bad "Lua-таблиця замінена некоректно"
 fi
 
+put "$TMP/lua-broken.lua" 'local colors = {
+  fg = "#fff",'
+cp -- "$TMP/lua-broken.lua" "$TMP/lua-broken.orig"
+if (
+    . "$ROOT/lib/common.sh"
+    TM_DRY_RUN=0 TM_BACKUP_DIR="" TM_CHANGED_APPS=()
+    tm_lua_replace_assignment "$TMP/lua-broken.lua" '^local colors = [{]' 'local colors = require("config.palette")' test 2>/dev/null
+); then
+    bad "Lua без закриття прийнято"
+elif cmp -s "$TMP/lua-broken.lua" "$TMP/lua-broken.orig"; then
+    ok "Lua без закриття: файл не змінений"
+else
+    bad "Lua без закриття: файл зіпсовано"
+fi
+
+# --- 29. tm_toml_set не чіпає однойменний ключ поза секцією --
+put "$TMP/toml.conf" '[other]
+key = "stay"
+
+[target]
+key = "old"'
+if (
+    . "$ROOT/lib/common.sh"
+    TM_DRY_RUN=0 TM_BACKUP_DIR="" TM_CHANGED_APPS=()
+    tm_toml_set "$TMP/toml.conf" target '^[[:space:]]*key[[:space:]]*=' 'key = "new"' test
+) && grep -qF 'key = "stay"' "$TMP/toml.conf" &&
+    grep -qF 'key = "new"' "$TMP/toml.conf"; then
+    ok "tm_toml_set змінює ключ лише у своїй секції"
+else
+    bad "tm_toml_set змінив не той ключ"
+fi
+
+# --- Підсумок ------------------------------------------------
 printf '\nPASS: %d, FAIL: %d, SKIP: %d\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

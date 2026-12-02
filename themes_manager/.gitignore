@@ -2,7 +2,7 @@
 /backups/
 
 # Активна тема (зберігається через theme apply)
-/current
+.current
 
 # Тимчасові файли
 *.tmp

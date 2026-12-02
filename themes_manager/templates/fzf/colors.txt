@@ -1,0 +1,1 @@
+--color=fg=@FG@,bg=@BG@,hl=@ACCENT@,fg+=@FG_BRIGHT@,bg+=@SURFACE@,hl+=@ACCENT_ALT@,info=@YELLOW@,prompt=@GREEN@,pointer=@ACCENT@,marker=@RED@,spinner=@YELLOW@,header=@MUTED@,border=@BORDER@,label=@BLUE@,preview-bg=@BG_ALT@,preview-border=@BORDER@,query=@FG@,disabled=@MUTED@,gutter=@BG@

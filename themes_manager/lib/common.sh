@@ -17,6 +17,8 @@ TM_RELOAD="${TM_RELOAD:-1}"
 TM_FORCE="${TM_FORCE:-0}"
 TM_BACKUP_DIR=""
 TM_BACKUP_INDEX=""
+# Скільки останніх бекапів зберігати. 0 — не видаляти нічого.
+TM_BACKUP_KEEP="${TM_BACKUP_KEEP:-20}"
 
 # Кольори лише для інтерактивного термінала.
 if [ -t 1 ]; then
@@ -86,11 +88,57 @@ tm_begin_run() {
         n=$((n + 1))
     done
 
-    mkdir -p "$TM_BACKUP_DIR/files"
+    mkdir -p "$TM_BACKUP_DIR/files" || {
+        tm_err "Не вдалося створити каталог бекапу: $TM_BACKUP_DIR"
+        return 1
+    }
     TM_BACKUP_INDEX="$TM_BACKUP_DIR/.index"
-    : > "$TM_BACKUP_INDEX"
-    printf 'date=%s\ntheme=%s\n' "$stamp" "${TM_THEME:-}" > "$TM_BACKUP_DIR/meta.txt"
-    : > "$TM_BACKUP_DIR/manifest.txt"
+    : > "$TM_BACKUP_INDEX" || {
+        tm_err "Не вдалося створити індекс бекапу: $TM_BACKUP_INDEX"
+        return 1
+    }
+    printf 'date=%s\ntheme=%s\n' "$stamp" "${TM_THEME:-}" > "$TM_BACKUP_DIR/meta.txt" || {
+        tm_err "Не вдалося записати meta.txt у $TM_BACKUP_DIR"
+        return 1
+    }
+    : > "$TM_BACKUP_DIR/manifest.txt" || {
+        tm_err "Не вдалося створити manifest.txt у $TM_BACKUP_DIR"
+        return 1
+    }
+
+    tm_prune_backups
+}
+
+# Видаляє найстаріші бекапи, якщо їх більше за TM_BACKUP_KEEP.
+# Видаляються лише каталоги з іменем-таймстемпом усередині TM_BACKUP_ROOT,
+# щоб випадково не зачепити сторонні дані.
+tm_prune_backups() {
+    local keep="${TM_BACKUP_KEEP:-20}" dirs=() dir i n
+    case "$keep" in
+        '' | *[!0-9]*)
+            tm_warn "TM_BACKUP_KEEP має бути цілим числом: $keep"
+            return 0
+            ;;
+    esac
+    [ "$keep" -gt 0 ] || return 0
+    [ -d "$TM_BACKUP_ROOT" ] || return 0
+
+    while IFS= read -r dir; do
+        [ -n "$dir" ] && dirs+=("$dir")
+    done < <(
+        find "$TM_BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
+            grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}(_[0-9]+)?$' |
+            sort
+    )
+
+    n=${#dirs[@]}
+    [ "$n" -gt "$keep" ] || return 0
+
+    for ((i = 0; i < n - keep; i++)); do
+        dir="$TM_BACKUP_ROOT/${dirs[i]}"
+        [ "$dir" = "$TM_BACKUP_DIR" ] && continue
+        rm -rf -- "$dir" || tm_warn "Не вдалося видалити старий бекап: $dir"
+    done
 }
 
 # Зберігає копію наявного файлу перед зміною.
@@ -108,11 +156,25 @@ tm_backup_file() {
         return 0
     fi
 
-    local rel="${path#/}"
-    mkdir -p "$TM_BACKUP_DIR/files/$(dirname "$rel")"
-    cp -a -- "$path" "$TM_BACKUP_DIR/files/$rel"
-    printf '%s\n' "$path" >> "$TM_BACKUP_INDEX"
-    printf 'M\t%s\t%s\n' "$app" "$path" >> "$TM_BACKUP_DIR/manifest.txt"
+    local rel dir
+    rel="${path#/}"
+    dir="$TM_BACKUP_DIR/files/$(dirname "$rel")"
+    mkdir -p "$dir" || {
+        tm_err "Бекап: не вдалося створити $dir"
+        return 1
+    }
+    cp -a -- "$path" "$TM_BACKUP_DIR/files/$rel" || {
+        tm_err "Бекап: не вдалося скопіювати $path"
+        return 1
+    }
+    printf '%s\n' "$path" >> "$TM_BACKUP_INDEX" || {
+        tm_err "Бекап: не вдалося оновити індекс $TM_BACKUP_INDEX"
+        return 1
+    }
+    printf 'M\t%s\t%s\n' "$app" "$path" >> "$TM_BACKUP_DIR/manifest.txt" || {
+        tm_err "Бекап: не вдалося оновити manifest.txt"
+        return 1
+    }
 }
 
 # Фіксує у manifest.txt факт створення нового файлу (без копії),
@@ -121,7 +183,10 @@ tm_record_created() {
     local path="$1" app="${2:-unknown}"
     [ "$TM_DRY_RUN" = "1" ] && return 0
     [ -n "$TM_BACKUP_DIR" ] || return 0
-    printf 'C\t%s\t%s\n' "$app" "$path" >> "$TM_BACKUP_DIR/manifest.txt"
+    printf 'C\t%s\t%s\n' "$app" "$path" >> "$TM_BACKUP_DIR/manifest.txt" || {
+        tm_err "Бекап: не вдалося оновити manifest.txt"
+        return 1
+    }
 }
 
 # Записує вміст у файл атомарно.
@@ -155,7 +220,11 @@ tm_write_file() {
         return 1
     }
 
-    printf '%s' "$content" > "$tmp"
+    printf '%s' "$content" > "$tmp" || {
+        rm -f -- "$tmp"
+        tm_err "Не вдалося записати тимчасовий файл для $path"
+        return 1
+    }
 
     if [ -f "$path" ]; then
         chmod --reference="$path" "$tmp" 2>/dev/null || true
@@ -171,9 +240,15 @@ tm_write_file() {
     fi
 
     if [ -f "$path" ]; then
-        tm_backup_file "$path" "$app"
+        tm_backup_file "$path" "$app" || {
+            rm -f -- "$tmp"
+            return 1
+        }
     else
-        tm_record_created "$path" "$app"
+        tm_record_created "$path" "$app" || {
+            rm -f -- "$tmp"
+            return 1
+        }
     fi
 
     tm_mark_changed "$app"
@@ -220,6 +295,72 @@ tm_replace_line() {
     tm_write_file "$path" "$found" "$app"
 }
 
+# Чи є рядок-маркер у файлі (крайні пробіли не враховуються).
+tm_has_marker() {
+    local path="$1" marker="$2"
+    [ -f "$path" ] || return 1
+    awk -v m="$marker" '
+        { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line) }
+        line == m { found = 1 }
+        END { exit(found ? 0 : 1) }
+    ' "$path"
+}
+
+# Замінює вміст між маркерами, зберігаючи решту файлу.
+# Маркери порівнюються без крайніх пробілів.
+# Якщо початковий маркер є, а кінцевого немає (або він стоїть вище),
+# файл НЕ змінюється: краще відмовитись, ніж втратити частину конфігу.
+# Використання: tm_replace_block <path> <begin> <end> <block> [app]
+tm_replace_block() {
+    local path="$1" begin="$2" end="$3" block="$4" app="${5:-unknown}"
+    local content status
+
+    [ -f "$path" ] || return 1
+
+    content="$(awk -v b="$begin" -v e="$end" -v blk="$block" '
+        function trim(s) {
+            sub(/^[ \t]+/, "", s)
+            sub(/[ \t]+$/, "", s)
+            return s
+        }
+        {
+            line = trim($0)
+            if (!inblk && !found && line == b) {
+                print $0
+                print blk
+                inblk = 1
+                next
+            }
+            if (inblk) {
+                if (line == e) {
+                    inblk = 0
+                    found = 1
+                    print $0
+                    next
+                }
+                buf[++n] = $0
+                next
+            }
+            print
+        }
+        END {
+            if (inblk) {
+                # Кінцевого маркера немає — повертаємо файл як був.
+                for (i = 1; i <= n; i++) print buf[i]
+                exit 3
+            }
+        }
+    ' "$path")"
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+        tm_err "$path: немає кінцевого маркера «$end» після «$begin» — файл не змінено"
+        return 1
+    fi
+
+    tm_write_file "$path" "$content" "$app"
+}
+
 # Замінює вміст між маркерами або додає блок у кінець файлу.
 # Існуючі маркери зберігаються, вміст між ними перезаписується.
 # Використання: tm_upsert_marker <path> <begin> <end> <block> [app]
@@ -227,100 +368,108 @@ tm_upsert_marker() {
     local path="$1" begin="$2" end="$3" block="$4" app="${5:-unknown}"
     local content=""
 
-    if [ -f "$path" ] && grep -Fq -- "$begin" "$path"; then
-        content="$(
-            awk -v b="$begin" -v e="$end" -v blk="$block" '
-                $0 == b { print; print blk; skip = 1; next }
-                $0 == e { print; skip = 0; next }
-                !skip { print }
-            ' "$path"
-        )"
+    if tm_has_marker "$path" "$begin"; then
+        tm_replace_block "$path" "$begin" "$end" "$block" "$app"
+        return
+    fi
+
+    content="$(cat -- "$path" 2>/dev/null)"
+    if [ -n "$content" ]; then
+        content="$content"$'\n\n'"$begin"$'\n'"$block"$'\n'"$end"
     else
-        content="$(cat -- "$path" 2>/dev/null)"
-        if [ -n "$content" ]; then
-            content="$content"$'\n\n'"$begin"$'\n'"$block"$'\n'"$end"
-        else
-            content="$begin"$'\n'"$block"$'\n'"$end"
-        fi
+        content="$begin"$'\n'"$block"$'\n'"$end"
     fi
 
     tm_write_file "$path" "$content" "$app"
 }
 
-# Замінює перший рядок, що відповідає regex.
-# На відміну від tm_replace_line, не повертає помилку, якщо збігу немає.
-# Залишено для сумісності; новий код має використовувати tm_replace_line.
-# Використання: tm_edit_line <path> <regex> <replacement> [app]
-tm_edit_line() {
-    local path="$1" regex="$2" replacement="$3" app="${4:-unknown}"
+# Замінює Lua-присвоєння таблиці (`local x = { ... }`) одним рядком.
+# Глибина дужок враховується, тому вкладені таблиці не обривають заміну.
+# Якщо закриваючої дужки немає — файл не змінюється і повертається 1.
+# Використання: tm_lua_replace_assignment <path> <start-regex> <replacement> [app]
+tm_lua_replace_assignment() {
+    local path="$1" start="$2" replacement="$3" app="${4:-unknown}"
+    local content status
+
+    [ -f "$path" ] || return 1
+    grep -qF -- "$replacement" "$path" 2>/dev/null && return 0
+
+    content="$(awk -v re="$start" -v rep="$replacement" '
+        function opens(s, t) { t = s; return gsub(/\{/, "", t) }
+        function closes(s, t) { t = s; return gsub(/\}/, "", t) }
+        !done && $0 ~ re {
+            print rep
+            depth = opens($0) - closes($0)
+            done = 1
+            if (depth <= 0) done = 2
+            next
+        }
+        done == 1 {
+            depth += opens($0) - closes($0)
+            if (depth <= 0) done = 2
+            next
+        }
+        { print }
+        END { if (done == 1) exit 3 }
+    ' "$path")"
+    status=$?
+
+    if [ "$status" -ne 0 ]; then
+        tm_err "$path: не знайдено закриваючої дужки для «$replacement» — файл не змінено"
+        return 1
+    fi
+
+    tm_write_file "$path" "$content" "$app"
+}
+
+# Встановлює ключ у конкретній TOML-секції.
+# Якщо ключа немає — додає його в кінець секції; якщо секції немає —
+# дописує секцію в кінець файлу.
+# Використання: tm_toml_set <path> <section> <key-regex> <line> [app]
+tm_toml_set() {
+    local path="$1" section="$2" key_re="$3" line="$4" app="${5:-unknown}"
+    local content
+
     [ -f "$path" ] || return 1
 
-    local content
-    content="$(
-        awk -v re="$regex" -v rep="$replacement" '
-            !done && $0 ~ re { print rep; done = 1; next }
-            { print }
-        ' "$path"
-    )"
+    content="$(awk -v sec="$section" -v kre="$key_re" -v val="$line" '
+        function trim(s) {
+            sub(/^[ \t]+/, "", s)
+            sub(/[ \t]+$/, "", s)
+            return s
+        }
+        trim($0) == "[" sec "]" {
+            print
+            ins = 1
+            found = 1
+            next
+        }
+        ins && trim($0) ~ /^\[/ {
+            if (!done) {
+                print val
+                done = 1
+            }
+            ins = 0
+            print
+            next
+        }
+        ins && !done && $0 ~ kre {
+            print val
+            done = 1
+            next
+        }
+        { print }
+        END {
+            if (!found) {
+                if (NR > 0) print ""
+                print "[" sec "]"
+                print val
+            } else if (ins && !done) {
+                print val
+            }
+        }
+    ' "$path")"
+
     tm_write_file "$path" "$content" "$app"
 }
 
-# Перевіряє, чи назву додатка передано в --only.
-# Порожній TM_ONLY означає «усі додатки».
-tm_in_only() {
-    local name="$1"
-    [ -z "${TM_ONLY:-}" ] && return 0
-    case ",$TM_ONLY," in
-        *",$name,"*) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-# Відновлює файли з бекапу за таймстемпом (або з найновішого).
-# Примітка: CLI використовує cmd_restore зі скрипта theme; ця функція
-# лишається для сумісності та відрізняється тим, що оновлює .current.
-tm_restore() {
-    local stamp="${1:-}"
-    local dir
-
-    if [ -n "$stamp" ]; then
-        dir="$TM_BACKUP_ROOT/$stamp"
-    else
-        dir="$(find "$TM_BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort | tail -n 1)"
-    fi
-
-    [ -n "$dir" ] && [ -d "$dir" ] || tm_die "Бекапів не знайдено."
-    [ -f "$dir/manifest.txt" ] || tm_die "У бекапі немає manifest.txt: $dir"
-
-    tm_info "Відновлення з $dir"
-
-    local kind app path rel
-    while IFS=$'\t' read -r kind app path; do
-        [ -n "$path" ] || continue
-        rel="${path#/}"
-        if [ "$kind" = "M" ]; then
-            if [ -f "$dir/files/$rel" ]; then
-                mkdir -p "$(dirname "$path")"
-                cp -a -- "$dir/files/$rel" "$path"
-                tm_ok "відновлено $path"
-            else
-                tm_warn "немає копії для $path"
-            fi
-        elif [ "$kind" = "C" ]; then
-            if [ -e "$path" ]; then
-                rm -f -- "$path"
-                tm_ok "видалено створений $path"
-            fi
-        fi
-    done < "$dir/manifest.txt"
-
-    if [ -f "$dir/meta.txt" ]; then
-        # shellcheck disable=SC1090
-        . "$dir/meta.txt"
-        if [ -n "${theme:-}" ]; then
-            printf '%s\n' "$theme" > "$TM_CURRENT_FILE"
-        fi
-    fi
-
-    tm_ok "Готово."
-}

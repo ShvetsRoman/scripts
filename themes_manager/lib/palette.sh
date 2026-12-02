@@ -3,7 +3,7 @@
 # Робота з палітрами
 # ============================================================
 
-TM_PALETTE_DIR="$TM_ROOT/palettes"
+TM_PALETTE_DIR="${TM_PALETTE_DIR:-$TM_ROOT/palettes}"
 
 # Повний перелік ключів, які зобов'язана містити кожна палітра.
 # THEME_* — метадані, решта — кольори у форматі #RRGGBB.
@@ -22,9 +22,20 @@ TM_REQUIRED_KEYS=(
     TAB_INACTIVE_HOVER_BG TAB_INACTIVE_HOVER_FG
 )
 
+# Перевіряє, що назва палітри є безпечним slug:
+# лише a-z, 0-9 і дефіс, перший символ — не дефіс.
+# Це водночас захищає від виходу за межі palettes/ через ../.
+tm_valid_slug() {
+    [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+}
+
 # Повертає шлях до файлу палітри за її slug-назвою.
 tm_palette_file() {
     local name="$1"
+    if ! tm_valid_slug "$name"; then
+        tm_err "Некоректна назва палітри: $name"
+        return 1
+    fi
     printf '%s/%s.conf\n' "$TM_PALETTE_DIR" "$name"
 }
 

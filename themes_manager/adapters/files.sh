@@ -6,7 +6,7 @@
 # luciole: повністю генерує colors.toml з шаблону.
 tm_apply_luciole() {
     local dir
-    dir="$TM_CONFIG_HOME/luciole"
+    dir="$(tm_app_config_dir luciole)"
     tm_render "$TM_ROOT/templates/luciole/colors.toml" "$dir/colors.toml" luciole
 }
 
@@ -14,12 +14,11 @@ tm_apply_luciole() {
 # Якщо рядка skin= немає, він додається у секцію [Midnight-Commander].
 tm_apply_mc() {
     local config skins skin slug content
-    config="$TM_CONFIG_HOME/mc/ini"
+    config="$(tm_app_config_file mc)"
     skins="${TM_MC_SKINS_DIR:-$TM_DATA_HOME/mc/skins}"
     slug="themes-manager-$TM_THEME_SLUG"
     skin="$skins/$slug.ini"
 
-    mkdir -p "$skins" 2>/dev/null || true
     tm_render "$TM_ROOT/templates/mc/skin.ini" "$skin" mc || return 1
 
     [ -f "$config" ] || { tm_skip "mc: немає $config"; return 0; }
@@ -37,45 +36,39 @@ tm_apply_mc() {
 # через секцію [flavor] у theme.toml (створює її за потреби).
 tm_apply_yazi() {
     local dir slug flavor theme
-    dir="$TM_CONFIG_HOME/yazi"
+    dir="$(tm_app_config_dir yazi)"
     slug="themes-manager-$TM_THEME_SLUG"
     flavor="$dir/flavors/$slug.yazi/flavor.toml"
-    theme="$dir/theme.toml"
+    theme="$(tm_app_config_file yazi)"
 
     tm_render "$TM_ROOT/templates/yazi/flavor.toml" "$flavor" yazi || return 1
 
     if [ ! -f "$theme" ]; then
-        tm_write_file "$theme" "[flavor]
-dark = \"$slug\"" yazi
-        return 0
+        tm_write_file "$theme" "[flavor]" yazi || return 1
     fi
 
-    if ! grep -q '^\[flavor\]' "$theme"; then
-        local content
-        content="$(cat -- "$theme")"$'\n\n[flavor]\n'"dark = \"$slug\""
-        tm_write_file "$theme" "$content" yazi
-    elif ! tm_replace_line "$theme" '^dark[[:space:]]*=' "dark = \"$slug\"" yazi; then
-        local content
-        content="$(cat -- "$theme")"$'\n'"dark = \"$slug\""
-        tm_write_file "$theme" "$content" yazi
-    fi
+    # Ключ dark змінюється саме в секції [flavor], а не в першому
+    # однойменному рядку файлу.
+    tm_toml_set "$theme" "flavor" '^[[:space:]]*dark[[:space:]]*=' \
+        "dark = \"$slug\"" yazi || return 1
 }
 
 # superfile: генерує theme/<slug>.toml і прописує theme = "<slug>"
 # у config.toml. Без config.toml додаток пропускається.
 tm_apply_superfile() {
     local dir config slug
-    dir="$TM_CONFIG_HOME/superfile"
-    config="$dir/config.toml"
+    dir="$(tm_app_config_dir superfile)"
+    config="$(tm_app_config_file superfile)"
     slug="themes-manager-$TM_THEME_SLUG"
 
     tm_render "$TM_ROOT/templates/superfile/theme.toml" "$dir/theme/$slug.toml" superfile || return 1
 
     [ -f "$config" ] || { tm_skip "superfile: немає $config"; return 0; }
 
+    # Ключ theme у superfile лежить у корені config.toml.
     if ! tm_replace_line "$config" '^theme[[:space:]]*=' "theme = \"$slug\"" superfile; then
         local content
         content="theme = \"$slug\""$'\n'"$(cat -- "$config")"
-        tm_write_file "$config" "$content" superfile
+        tm_write_file "$config" "$content" superfile || return 1
     fi
 }

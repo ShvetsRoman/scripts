@@ -7,8 +7,8 @@
 # Старі include тем коментуються, щоб не перекривали нову.
 tm_apply_kitty() {
     local dir config theme_file slug begin end
-    dir="${KITTY_CONFIG_DIRECTORY:-$TM_CONFIG_HOME/kitty}"
-    config="$dir/kitty.conf"
+    dir="$(tm_app_config_dir kitty)"
+    config="$(tm_app_config_file kitty)"
     slug="themes-manager-$TM_THEME_SLUG"
     theme_file="$dir/themes/$slug.conf"
     begin="# >>> themes_manager >>>"
@@ -21,17 +21,17 @@ tm_apply_kitty() {
     fi
 
     if ! grep -qF "$begin" "$config" 2>/dev/null; then
-        tm_comment_lines "$config" '^[[:space:]]*include[[:space:]]+themes/' "$begin" "$end" kitty
+        tm_comment_lines "$config" '^[[:space:]]*include[[:space:]]+themes/' "$begin" "$end" kitty || return 1
     fi
 
-    tm_upsert_marker "$config" "$begin" "$end" "include themes/$slug.conf" kitty
+    tm_upsert_marker "$config" "$begin" "$end" "include themes/$slug.conf" kitty || return 1
 }
 
 # ghostty: аналогічно kitty, але підключає тему рядком theme = <slug>.
 tm_apply_ghostty() {
     local dir config theme_file slug begin end
-    dir="$TM_CONFIG_HOME/ghostty"
-    config="$dir/config.ghostty"
+    dir="$(tm_app_config_dir ghostty)"
+    config="$(tm_app_config_file ghostty)"
     slug="themes-manager-$TM_THEME_SLUG"
     theme_file="$dir/themes/$slug"
     begin="# >>> themes_manager >>>"
@@ -44,10 +44,10 @@ tm_apply_ghostty() {
     fi
 
     if ! grep -qF "$begin" "$config" 2>/dev/null; then
-        tm_comment_lines "$config" '^[[:space:]]*theme[[:space:]]*=' "$begin" "$end" ghostty
+        tm_comment_lines "$config" '^[[:space:]]*theme[[:space:]]*=' "$begin" "$end" ghostty || return 1
     fi
 
-    tm_upsert_marker "$config" "$begin" "$end" "theme = $slug" ghostty
+    tm_upsert_marker "$config" "$begin" "$end" "theme = $slug" ghostty || return 1
 }
 
 # Одноразова міграція appearance.lua: вбудований блок appearance.colors
@@ -56,13 +56,13 @@ tm_apply_ghostty() {
 tm_wezterm_refactor_appearance() {
     local file="$1" content
 
+    [ -f "$file" ] || return 0
     grep -q 'require("colors")' "$file" 2>/dev/null && return 0
 
-    content="$(awk '
-        /^appearance\.colors = \{/ { print "appearance.colors = require(\"colors\")"; skip = 1; next }
-        skip && /^\}/ { skip = 0; next }
-        !skip { print }
-    ' "$file")"
+    tm_lua_replace_assignment "$file" '^appearance\.colors[[:space:]]*=[[:space:]]*\{' \
+        'appearance.colors = require("colors")' wezterm || return 1
+
+    content="$(cat -- "$file")"
 
     content="${content/local bg, fg/local c = require(\"colors\").tab_bar
 	local bg, fg}"
@@ -70,13 +70,13 @@ tm_wezterm_refactor_appearance() {
     content="${content/bg, fg = \"#434C5E\", \"#ECEFF4\"/bg, fg = c.inactive_tab_hover.bg_color, c.inactive_tab_hover.fg_color}"
     content="${content/bg, fg = \"#3B4252\", \"#D8DEE9\"/bg, fg = c.inactive_tab.bg_color, c.inactive_tab.fg_color}"
 
-    tm_write_file "$file" "$content" wezterm
+    tm_write_file "$file" "$content" wezterm || return 1
 }
 
 # wezterm: генерує colors.lua і за потреби мігрує appearance.lua.
 tm_apply_wezterm() {
     local dir
-    dir="$TM_CONFIG_HOME/wezterm"
+    dir="$(tm_app_config_dir wezterm)"
 
     tm_render "$TM_ROOT/templates/wezterm/colors.lua" "$dir/colors.lua" wezterm || return 1
 
