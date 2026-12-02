@@ -1,21 +1,141 @@
 #!/usr/bin/env bash
 # ============================================================
 # Snapper — встановлення та налаштування в Arch Linux
-# Керування знімками Btrfs для кореневого розділу та /home.
+#
+# Керування Btrfs-знімками root та /home.
 # snap-pac зберігається для автоматичного створення pre/post.
-# Скрипт не створює резервних копій і самостійно не видаляє знімки.
-# Увімкнена політика cleanup надалі очищає їх за заданими лімітами.
-# snapper-watch.service — необов’язкова служба реактивного запуску cleanup.
-# Скрипт централізовано керує розкладом двох таймерів і прибирає лише
-# старі drop-in-файли, що містять виключно параметри розкладу.
+#
+# Скрипт:
+#   - встановлює потрібні пакети;
+#   - створює відсутні конфігурації Snapper;
+#   - налаштовує політики знімків;
+#   - керує розкладом systemd-таймерів;
+#   - налаштовує snapper-watch.service;
+#   - за потреби налаштовує grub-btrfsd.
+#
+# Скрипт не створює резервних копій конфігурацій
+# і самостійно не видаляє Btrfs-знімки.
+#
+# Логер вбудований. Залежність від logger.sh відсутня.
 # ============================================================
 
 set -Eeuo pipefail
 
 DRY_RUN=false
 
+# ==================== ВЛАСНИЙ КОЛЬОРОВИЙ ЛОГЕР =============
+
+# Кольори використовуються лише для інтерактивного термінала.
+# NO_COLOR і TERM=dumb примусово вимикають кольори.
+
+LOG_COLOR_ENABLED=false
+
+if [[ -t 2 ]] &&
+    [[ -z ${NO_COLOR:-} ]] &&
+    [[ ${TERM:-dumb} != dumb ]]; then
+    LOG_COLOR_ENABLED=true
+fi
+
+LOG_COLOR_RESET=''
+LOG_COLOR_INFO=''
+LOG_COLOR_SUCCESS=''
+LOG_COLOR_WARNING=''
+LOG_COLOR_ERROR=''
+LOG_COLOR_DEBUG=''
+
+if [[ $LOG_COLOR_ENABLED == true ]]; then
+    LOG_COLOR_RESET=$'\033[0m'
+    LOG_COLOR_INFO=$'\033[34m'
+    LOG_COLOR_SUCCESS=$'\033[32m'
+    LOG_COLOR_WARNING=$'\033[33m'
+    LOG_COLOR_ERROR=$'\033[31m'
+    LOG_COLOR_DEBUG=$'\033[36m'
+fi
+
+log_message() {
+    local level=$1
+    local color=''
+    shift
+
+    case $level in
+        INFO)
+            color=$LOG_COLOR_INFO
+            ;;
+        SUCCESS)
+            color=$LOG_COLOR_SUCCESS
+            ;;
+        WARNING)
+            color=$LOG_COLOR_WARNING
+            ;;
+        ERROR)
+            color=$LOG_COLOR_ERROR
+            ;;
+        DEBUG)
+            color=$LOG_COLOR_DEBUG
+            ;;
+    esac
+
+    printf '[%s] [%s%s%s] %s\n' \
+        "$(date '+%Y-%m-%d %H:%M:%S')" \
+        "$color" \
+        "$level" \
+        "$LOG_COLOR_RESET" \
+        "$*" >&2
+}
+
+log() {
+    log_message INFO "$@"
+}
+
+ok() {
+    log_message SUCCESS "$@"
+}
+
+warn() {
+    log_message WARNING "$@"
+}
+
+log_error() {
+    log_message ERROR "$@"
+}
+
+debug() {
+    log_message DEBUG "$@"
+}
+
+die() {
+    log_error "$@"
+    exit 1
+}
+
+# ==================== СЛУЖБОВІ ЗМІННІ =======================
+
+declare -a TEMP_FILES=()
 declare -a TIMELINE_DROPINS_TO_REMOVE=()
 declare -a CLEANUP_DROPINS_TO_REMOVE=()
+
+SYSTEMD_UNIT_DIR=${SYSTEMD_UNIT_DIR:-/etc/systemd/system}
+SNAPPER_CONFIG_DIR=${SNAPPER_CONFIG_DIR:-/etc/snapper/configs}
+
+TIMER_DROPIN_MARKER='# Єдиний розклад, керований setup-snapper.sh.'
+TIMER_DROPIN_FILENAME='zz-setup-snapper-schedule.conf'
+
+# ==================== ОЧИЩЕННЯ ==============================
+
+register_temp() {
+    TEMP_FILES+=("$1")
+}
+
+cleanup_temps() {
+    local file
+
+    for file in "${TEMP_FILES[@]}"; do
+        [[ -n $file ]] || continue
+        rm -f -- "$file"
+    done
+
+    TEMP_FILES=()
+}
 
 # ==================== НАЛАШТУВАННЯ ==========================
 
@@ -30,8 +150,12 @@ INSTALL_GRUB_BTRFS=true
 ENABLE_GRUB_BTRFSD=true
 
 CREATE_MISSING_CONFIGS=true
+
 CONFIGS=(root home)
-declare -A CONFIG_PATHS=([root]="/" [home]="/home")
+declare -A CONFIG_PATHS=(
+    [root]="/"
+    [home]="/home"
+)
 
 TIMELINE_ENABLED=true
 TIMELINE_CALENDAR='Mon *-*-* 00:15:00'
@@ -60,105 +184,245 @@ NUMBER_LIMIT_IMPORTANT='2'
 EMPTY_PRE_POST_CLEANUP='yes'
 EMPTY_PRE_POST_MIN_AGE=3600
 
-# ==================== СЛУЖБОВІ ФУНКЦІЇ ======================
+# Максимальне значення для числових параметрів.
+MAX_INTEGER=2147483647
 
-if [[ -t 1 ]]; then
-    GREEN=$'\e[32m'
-    YELLOW=$'\e[33m'
-    RED=$'\e[31m'
-    BLUE=$'\e[36m'
-    RESET=$'\e[0m'
-else
-    GREEN=''
-    YELLOW=''
-    RED=''
-    BLUE=''
-    RESET=''
-fi
+# ==================== БАЗОВІ ПЕРЕВІРКИ ======================
 
-log() { printf '%s[INFO]%s %s\n' "$BLUE" "$RESET" "$*"; }
-ok() { printf '%s[OK]%s %s\n' "$GREEN" "$RESET" "$*"; }
-warn() { printf '%s[WARN]%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
-die() {
-    printf '%s[ERROR]%s %s\n' "$RED" "$RESET" "$*" >&2
-    exit 1
+require_base_commands() {
+    command -v pacman >/dev/null 2>&1 ||
+        die 'Цей скрипт призначений для Arch Linux і pacman.'
+
+    command -v systemctl >/dev/null 2>&1 ||
+        die 'Не знайдено systemctl.'
+
+    command -v systemd-analyze >/dev/null 2>&1 ||
+        die 'Не знайдено systemd-analyze.'
+
+    command -v date >/dev/null 2>&1 ||
+        die 'Не знайдено date.'
+
+    command -v awk >/dev/null 2>&1 ||
+        die 'Не знайдено awk.'
+
+    command -v grep >/dev/null 2>&1 ||
+        die 'Не знайдено grep.'
+
+    command -v mktemp >/dev/null 2>&1 ||
+        die 'Не знайдено mktemp.'
 }
 
 require_root() {
-    [[ $EUID -eq 0 ]] || die 'Запусти скрипт із правами адміністратора: sudo ./setup-snapper.sh'
-    command -v pacman >/dev/null 2>&1 || die 'Цей скрипт призначений для Arch Linux і pacman.'
-    command -v systemctl >/dev/null 2>&1 || die 'Не знайдено systemctl.'
-    command -v systemd-analyze >/dev/null 2>&1 || die 'Не знайдено systemd-analyze.'
+    [[ $EUID -eq 0 ]] ||
+        die 'Запусти скрипт із правами адміністратора: sudo ./setup-snapper.sh'
+
+    require_base_commands
 }
 
+# ==================== ПЕРЕВІРКА ЗНАЧЕНЬ =====================
+
 check_bool() {
-    [[ $2 == true || $2 == false ]] || die "$1 повинен мати значення true або false."
+    local name=$1
+    local value=$2
+
+    [[ $value == true || $value == false ]] ||
+        die "$name повинен мати значення true або false."
 }
 
 check_yes_no() {
-    [[ $2 == yes || $2 == no ]] || die "$1 повинен мати значення yes або no."
+    local name=$1
+    local value=$2
+
+    [[ $value == yes || $value == no ]] ||
+        die "$name повинен мати значення yes або no."
 }
 
 check_nonnegative_integer() {
-    [[ $2 =~ ^[0-9]+$ ]] || die "$1 має бути невід'ємним цілим числом."
+    local name=$1
+    local value=$2
+    local number
+
+    [[ $value =~ ^[0-9]+$ ]] ||
+        die "$name має бути невід'ємним цілим числом."
+
+    number=$((10#$value))
+
+    ((number <= MAX_INTEGER)) ||
+        die "$name перевищує допустиме значення $MAX_INTEGER."
 }
 
 check_limit() {
-    local name=$1 value=$2 first second
-    [[ $value =~ ^[0-9]+(-[0-9]+)?$ ]] || die "Некоректне значення $name: $value"
+    local name=$1
+    local value=$2
+    local first second
+
+    [[ $value =~ ^[0-9]+(-[0-9]+)?$ ]] ||
+        die "Некоректне значення $name: $value"
+
     if [[ $value == *-* ]]; then
         first=${value%-*}
         second=${value#*-}
-        ((10#$first <= 10#$second)) || die "$name: початок діапазону більший за кінець."
+
+        check_nonnegative_integer "$name (початок діапазону)" "$first"
+        check_nonnegative_integer "$name (кінець діапазону)" "$second"
+
+        ((10#$first <= 10#$second)) ||
+            die "$name: початок діапазону більший за кінець."
+    else
+        check_nonnegative_integer "$name" "$value"
     fi
 }
 
+array_contains() {
+    local -n array=$1
+    local needle=$2
+    local entry
+
+    for entry in "${array[@]}"; do
+        [[ $entry == "$needle" ]] && return 0
+    done
+
+    return 1
+}
+
+normalize_path() {
+    readlink -f -- "$1"
+}
+
+# ==================== SNAPper CONFIG ========================
+
+# Отримує фактичний SUBVOLUME із конфігурації Snapper.
+snapper_subvolume() {
+    local config=$1
+
+    snapper -c "$config" get-config 2>/dev/null |
+        awk -F'│' '
+            $1 ~ /^[[:space:]]*SUBVOLUME[[:space:]]*$/ {
+                value = $2
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                print value
+                exit
+            }
+        '
+}
+
+# Перевіряє відповідність фактичного підтома очікуваному шляху.
+validate_config_subvolume() {
+    local config=$1
+    local expected_path=$2
+    local actual_path
+    local expected_real
+    local actual_real
+
+    [[ -n $expected_path ]] || return 0
+
+    actual_path=$(snapper_subvolume "$config")
+
+    [[ -n $actual_path ]] ||
+        die "Не вдалося отримати SUBVOLUME для конфігурації $config."
+
+    [[ -d $expected_path ]] ||
+        die "Шлях для конфігурації $config не існує: $expected_path"
+
+    expected_real=$(normalize_path "$expected_path") ||
+        die "Не вдалося визначити фактичний шлях: $expected_path"
+
+    actual_real=$(normalize_path "$actual_path") ||
+        die "Не вдалося визначити SUBVOLUME: $actual_path"
+
+    [[ $expected_real == "$actual_real" ]] ||
+        die "Конфігурація $config вказує на $actual_path, очікувався $expected_path."
+}
+
+# ==================== ЗАГАЛЬНА ВАЛІДАЦІЯ ====================
+
 validate() {
-    local name config path
+    local name
+    local config
+    local path
     local -A seen_configs=()
 
     for name in \
-        INSTALL_PACKAGES INSTALL_SNAP_PAC INSTALL_INOTIFY_TOOLS \
-        SNAPPER_WATCH_ENABLED INSTALL_GRUB_BTRFS ENABLE_GRUB_BTRFSD \
-        CREATE_MISSING_CONFIGS TIMELINE_ENABLED TIMELINE_PERSISTENT \
-        CLEANUP_ENABLED CLEANUP_PERSISTENT; do
+        INSTALL_PACKAGES \
+        INSTALL_SNAP_PAC \
+        INSTALL_INOTIFY_TOOLS \
+        SNAPPER_WATCH_ENABLED \
+        INSTALL_GRUB_BTRFS \
+        ENABLE_GRUB_BTRFSD \
+        CREATE_MISSING_CONFIGS \
+        TIMELINE_ENABLED \
+        TIMELINE_PERSISTENT \
+        CLEANUP_ENABLED \
+        CLEANUP_PERSISTENT; do
+
         check_bool "$name" "${!name}"
     done
 
-    [[ $ENABLE_GRUB_BTRFSD != true || $INSTALL_GRUB_BTRFS == true ]] ||
-        pacman -Q grub-btrfs >/dev/null 2>&1 ||
-        die 'ENABLE_GRUB_BTRFSD=true, але grub-btrfs не встановлений і INSTALL_GRUB_BTRFS=false.'
+    if [[ $ENABLE_GRUB_BTRFSD == true &&
+        $INSTALL_GRUB_BTRFS == false ]]; then
 
-    if [[ $INSTALL_PACKAGES != true ]]; then
-        if [[ $INSTALL_SNAP_PAC == true ]] && ! pacman -Qq snap-pac >/dev/null 2>&1; then
-            die 'INSTALL_SNAP_PAC=true, але INSTALL_PACKAGES=false і snap-pac не встановлений.'
+        pacman -Q grub-btrfs >/dev/null 2>&1 ||
+            die 'ENABLE_GRUB_BTRFSD=true, але grub-btrfs не встановлений і INSTALL_GRUB_BTRFS=false.'
+    fi
+
+    if [[ $INSTALL_PACKAGES == false ]]; then
+        if [[ $INSTALL_SNAP_PAC == true ]] &&
+            ! pacman -Qq snap-pac >/dev/null 2>&1; then
+            die 'INSTALL_SNAP_PAC=true, але snap-pac не встановлений.'
         fi
-        if [[ $SNAPPER_WATCH_ENABLED == true ]] && ! command -v inotifywait >/dev/null 2>&1; then
-            die 'SNAPPER_WATCH_ENABLED=true, але inotifywait не встановлений. Установи inotify-tools або ввімкни INSTALL_PACKAGES.'
+
+        if [[ $SNAPPER_WATCH_ENABLED == true ]] &&
+            ! command -v inotifywait >/dev/null 2>&1; then
+            die 'Для watcher потрібен inotify-tools.'
         fi
-        if [[ $INSTALL_GRUB_BTRFS == true ]] && ! pacman -Qq grub-btrfs >/dev/null 2>&1; then
-            die 'INSTALL_GRUB_BTRFS=true, але INSTALL_PACKAGES=false і grub-btrfs не встановлений.'
+
+        if [[ $INSTALL_GRUB_BTRFS == true ]] &&
+            ! pacman -Qq grub-btrfs >/dev/null 2>&1; then
+            die 'grub-btrfs не встановлений, а INSTALL_PACKAGES=false.'
         fi
     fi
 
-    [[ ${#CONFIGS[@]} -gt 0 ]] || die 'Масив CONFIGS не може бути порожнім.'
+    ((${#CONFIGS[@]} > 0)) ||
+        die 'Масив CONFIGS не може бути порожнім.'
 
     for config in "${CONFIGS[@]}"; do
-        [[ $config =~ ^[a-zA-Z0-9_-]+$ ]] || die "Некоректна назва конфігурації: $config"
-        [[ -z ${seen_configs[$config]:-} ]] || die "Конфігурація $config вказана повторно."
+        [[ $config =~ ^[a-zA-Z0-9_-]+$ ]] ||
+            die "Некоректна назва конфігурації: $config"
+
+        [[ -z ${seen_configs[$config]:-} ]] ||
+            die "Конфігурація $config вказана повторно."
+
         seen_configs[$config]=1
 
         path=${CONFIG_PATHS[$config]:-}
+
         if [[ $CREATE_MISSING_CONFIGS == true ]]; then
-            [[ -n $path && $path == /* ]] || die "Для $config потрібно задати абсолютний шлях у CONFIG_PATHS."
+            [[ -n $path && $path == /* ]] ||
+                die "Для $config потрібно задати абсолютний шлях у CONFIG_PATHS."
+        elif [[ -n $path && $path != /* ]]; then
+            die "CONFIG_PATHS[$config] має бути абсолютним шляхом."
         fi
     done
 
     for name in \
-        TIMELINE_MIN_AGE TIMELINE_LIMIT_HOURLY TIMELINE_LIMIT_DAILY \
-        TIMELINE_LIMIT_WEEKLY TIMELINE_LIMIT_MONTHLY TIMELINE_LIMIT_YEARLY \
-        NUMBER_MIN_AGE EMPTY_PRE_POST_MIN_AGE SNAPPER_WATCH_DEBOUNCE; do
+        TIMELINE_MIN_AGE \
+        NUMBER_MIN_AGE \
+        EMPTY_PRE_POST_MIN_AGE \
+        SNAPPER_WATCH_DEBOUNCE; do
+
         check_nonnegative_integer "$name" "${!name}"
+    done
+
+    for name in \
+        TIMELINE_LIMIT_HOURLY \
+        TIMELINE_LIMIT_DAILY \
+        TIMELINE_LIMIT_WEEKLY \
+        TIMELINE_LIMIT_MONTHLY \
+        TIMELINE_LIMIT_YEARLY \
+        NUMBER_LIMIT \
+        NUMBER_LIMIT_IMPORTANT; do
+
+        check_limit "$name" "${!name}"
     done
 
     check_yes_no TIMELINE_CREATE "$TIMELINE_CREATE"
@@ -166,15 +430,15 @@ validate() {
     check_yes_no NUMBER_CLEANUP "$NUMBER_CLEANUP"
     check_yes_no EMPTY_PRE_POST_CLEANUP "$EMPTY_PRE_POST_CLEANUP"
 
-    check_limit NUMBER_LIMIT "$NUMBER_LIMIT"
-    check_limit NUMBER_LIMIT_IMPORTANT "$NUMBER_LIMIT_IMPORTANT"
-
     [[ $TIMER_ACCURACY =~ ^[0-9]+(ms|s|min|h|d|us|ns)$ ]] ||
-        die 'TIMER_ACCURACY має бути значенням на кшталт 1min, 30s або 500ms.'
+        die 'Некоректний TIMER_ACCURACY.'
 
     if [[ $SNAPPER_WATCH_ENABLED == true ]]; then
         ((10#$SNAPPER_WATCH_DEBOUNCE >= 1)) ||
             die 'SNAPPER_WATCH_DEBOUNCE має бути не менше 1 секунди.'
+
+        ((10#$SNAPPER_WATCH_DEBOUNCE <= 86400)) ||
+            die 'SNAPPER_WATCH_DEBOUNCE не може перевищувати 86400 секунд.'
     fi
 
     if [[ $TIMELINE_ENABLED == true ]]; then
@@ -186,51 +450,80 @@ validate() {
         systemd-analyze calendar "$CLEANUP_CALENDAR" >/dev/null ||
             die "Некоректний CLEANUP_CALENDAR: $CLEANUP_CALENDAR"
     fi
+
+    if ! command -v snapper >/dev/null 2>&1; then
+        if [[ $DRY_RUN == true ]]; then
+            warn 'snapper не встановлений: наявні конфігурації не перевірятимуться.'
+        elif [[ $INSTALL_PACKAGES == false ]]; then
+            die 'Команду snapper не знайдено. Установи snapper або ввімкни INSTALL_PACKAGES.'
+        fi
+    fi
+}
+
+# ==================== ПАКЕТИ ================================
+
+collect_packages() {
+    local -n packages_ref=$1
+
+    packages_ref=(snapper btrfs-progs)
+
+    [[ $INSTALL_SNAP_PAC == true ]] &&
+        packages_ref+=(snap-pac)
+
+    [[ $INSTALL_INOTIFY_TOOLS == true ||
+        $SNAPPER_WATCH_ENABLED == true ]] &&
+        packages_ref+=(inotify-tools)
+
+    [[ $INSTALL_GRUB_BTRFS == true ]] &&
+        packages_ref+=(grub-btrfs)
+
+    return 0
 }
 
 install_packages() {
-    local -a packages=(snapper btrfs-progs)
+    local -a packages=()
 
-    [[ $INSTALL_SNAP_PAC == true ]] && packages+=(snap-pac)
-    [[ $INSTALL_INOTIFY_TOOLS == true || $SNAPPER_WATCH_ENABLED == true ]] &&
-        packages+=(inotify-tools)
-    [[ $INSTALL_GRUB_BTRFS == true ]] && packages+=(grub-btrfs)
+    collect_packages packages
 
     if [[ $INSTALL_PACKAGES == true ]]; then
         log "Встановлення потрібних пакетів: ${packages[*]}"
+
         pacman -S --needed -- "${packages[@]}"
     else
-        log 'Встановлення пакетів вимкнено параметром INSTALL_PACKAGES.'
+        log 'Встановлення пакетів вимкнено.'
     fi
 
     command -v snapper >/dev/null 2>&1 ||
-        die 'Команду snapper не знайдено. Увімкни INSTALL_PACKAGES або встанови snapper вручну.'
+        die 'Команду snapper не знайдено.'
 
     if pacman -Qq snap-pac >/dev/null 2>&1; then
         ok "snap-pac встановлений: $(pacman -Q snap-pac)"
+
         if [[ -x /usr/share/libalpm/scripts/snap-pac ]] &&
             [[ -f /usr/share/libalpm/hooks/05-snap-pac-pre.hook ]] &&
             [[ -f /usr/share/libalpm/hooks/zz-snap-pac-post.hook ]]; then
+
             ok 'Hooks snap-pac для pre/post знайдено.'
         else
             warn 'Пакет snap-pac встановлений, але очікувані hooks або скрипт не знайдені.'
         fi
     else
-        warn 'snap-pac не встановлений: автоматичні pre/post через pacman не створюватимуться.'
-        [[ $INSTALL_SNAP_PAC == true ]] ||
-            log 'Скрипт не встановлює і не видаляє snap-pac за замовчуванням.'
+        warn 'snap-pac не встановлений: автоматичні pre/post не створюватимуться.'
     fi
 
     if [[ $SNAPPER_WATCH_ENABLED == true ]]; then
         command -v inotifywait >/dev/null 2>&1 ||
-            die 'Не знайдено inotifywait. Перевір встановлення inotify-tools.'
+            die 'Не знайдено inotifywait.'
     fi
 }
 
-ensure_config() {
-    local config=$1 path=$2
+# ==================== СТВОРЕННЯ CONFIG ======================
 
-    if [[ -f /etc/snapper/configs/$config ]]; then
+ensure_config() {
+    local config=$1
+    local path=$2
+
+    if [[ -f ${SNAPPER_CONFIG_DIR}/$config ]]; then
         return 0
     fi
 
@@ -239,26 +532,34 @@ ensure_config() {
         return 1
     fi
 
-    [[ -d $path ]] || die "Каталог для конфігурації $config не існує: $path"
-    command -v findmnt >/dev/null 2>&1 || die 'Не знайдено findmnt.'
-    command -v btrfs >/dev/null 2>&1 || die 'Не знайдено btrfs-progs.'
+    [[ -d $path ]] ||
+        die "Каталог для конфігурації $config не існує: $path"
+
+    command -v findmnt >/dev/null 2>&1 ||
+        die 'Не знайдено findmnt.'
+
+    command -v btrfs >/dev/null 2>&1 ||
+        die 'Не знайдено btrfs.'
 
     [[ $(findmnt -n -o FSTYPE -T "$path") == btrfs ]] ||
-        die "Шлях $path не розташований на файловій системі Btrfs."
+        die "Шлях $path не розташований на Btrfs."
 
     btrfs subvolume show "$path" >/dev/null 2>&1 ||
-        die "Шлях $path не є коренем Btrfs-підтому."
+        die "Шлях $path не є коренем Btrfs-підтома."
 
     if [[ -e $path/.snapshots ]]; then
-        die "Каталог $path/.snapshots уже існує, але конфігурації немає. Перевір монтування вручну; скрипт нічого не видалятиме."
+        die "Каталог $path/.snapshots уже існує, але конфігурації немає. Перевір монтування вручну."
     fi
 
     log "Створення конфігурації Snapper $config для $path."
+
     snapper -c "$config" create-config "$path"
 }
 
 configure_snapper() {
-    local config path configured=0
+    local config
+    local path
+    local configured=0
 
     for config in "${CONFIGS[@]}"; do
         path=${CONFIG_PATHS[$config]:-}
@@ -266,6 +567,8 @@ configure_snapper() {
         if ! ensure_config "$config" "$path"; then
             continue
         fi
+
+        validate_config_subvolume "$config" "$path"
 
         log "Налаштування політик Snapper для $config."
 
@@ -286,56 +589,129 @@ configure_snapper() {
             "EMPTY_PRE_POST_MIN_AGE=$EMPTY_PRE_POST_MIN_AGE"
 
         ((configured += 1))
+
         ok "Конфігурацію $config оновлено."
     done
 
-    ((configured > 0)) || warn 'Жодну конфігурацію Snapper не було змінено.'
+    ((configured > 0)) ||
+        warn 'Жодну конфігурацію Snapper не було змінено.'
 }
+
+# ==================== SYSTEMD DROP-IN =======================
 
 to_systemd_bool() {
     [[ $1 == true ]] && printf 'true' || printf 'false'
 }
 
+join_continued_lines() {
+    awk '
+        {
+            line = $0
+
+            if (pending != "") {
+                line = pending line
+            }
+
+            if (line ~ /\\[[:space:]]*$/) {
+                sub(/\\[[:space:]]*$/, "", line)
+                pending = line
+                next
+            }
+
+            pending = ""
+            print line
+        }
+
+        END {
+            if (pending != "") {
+                print pending
+            }
+        }
+    ' "$1"
+}
+
+# 0 — лише параметри розкладу.
+# 1 — немає параметрів розкладу.
+# 2 — є сторонні параметри або секції.
 is_schedule_only_dropin() {
     local file=$1
 
-    awk '
-        /^[[:space:]]*([#;]|$)/ { next }
+    join_continued_lines "$file" | awk '
+        /^[[:space:]]*([#;]|$)/ {
+            next
+        }
 
         /^[[:space:]]*\[[^]]+\][[:space:]]*$/ {
             section = $0
             gsub(/^[[:space:]]*\[/, "", section)
             gsub(/\][[:space:]]*$/, "", section)
-            if (section != "Timer") has_unknown = 1
+
+            if (section != "Timer") {
+                has_unknown = 1
+            }
+
             next
         }
 
         {
             line = $0
             sub(/[[:space:]]*=.*/, "", line)
+
             key = line
             gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
 
             if (key ~ /^(OnCalendar|OnActiveSec|OnBootSec|OnStartupSec|OnUnitActiveSec|OnUnitInactiveSec|OnClockChange|OnTimezoneChange|Persistent|AccuracySec|RandomizedDelaySec|FixedRandomDelay|WakeSystem|DeferReactivation)$/) {
                 has_schedule = 1
-                if (section != "Timer") has_unknown = 1
+
+                if (section != "Timer") {
+                    has_unknown = 1
+                }
             } else {
                 has_unknown = 1
             }
         }
 
         END {
-            if (!has_schedule) exit 1
-            if (has_unknown) exit 2
+            if (!has_schedule) {
+                exit 1
+            }
+
+            if (has_unknown) {
+                exit 2
+            }
+
             exit 0
         }
-    ' "$file"
+    '
+}
+
+# Безпечна перевірка маркерів власності.
+# Порожній legacy-маркер ніколи не передається до grep.
+file_has_managed_marker() {
+    local file=$1
+    local current_marker=$2
+    local legacy_marker=${3:-}
+
+    [[ -f $file && ! -L $file ]] || return 1
+
+    if grep -qF -- "$current_marker" "$file"; then
+        return 0
+    fi
+
+    if [[ -n $legacy_marker ]] &&
+        grep -qF -- "$legacy_marker" "$file"; then
+        return 0
+    fi
+
+    return 1
 }
 
 collect_timer_dropins() {
     local unit=$1
-    local dir="/etc/systemd/system/${unit}.d"
-    local file status
+    local dir="${SYSTEMD_UNIT_DIR}/${unit}.d"
+    local file
+    local status
+    local nullglob_was_set=0
     local -a files=()
 
     if [[ $unit == snapper-timeline.timer ]]; then
@@ -346,59 +722,79 @@ collect_timer_dropins() {
 
     [[ -d $dir ]] || return 0
 
+    if shopt -q nullglob; then
+        nullglob_was_set=1
+    fi
+
     shopt -s nullglob
     files=("$dir"/*.conf)
-    shopt -u nullglob
+
+    if [[ $nullglob_was_set == 0 ]]; then
+        shopt -u nullglob
+    fi
 
     for file in "${files[@]}"; do
-        [[ -f $file ]] || continue
+        [[ -f $file && ! -L $file ]] || continue
 
-        if is_schedule_only_dropin "$file"; then
-            status=0
+        status=0
+        is_schedule_only_dropin "$file" || status=$?
+
+        if file_has_managed_marker "$file" "$TIMER_DROPIN_MARKER"; then
+            case $status in
+                0)
+                    if [[ $unit == snapper-timeline.timer ]]; then
+                        TIMELINE_DROPINS_TO_REMOVE+=("$file")
+                    else
+                        CLEANUP_DROPINS_TO_REMOVE+=("$file")
+                    fi
+                    ;;
+                2)
+                    die "Drop-in $file має маркер скрипту, але містить сторонні параметри. Виправ файл вручну."
+                    ;;
+                *)
+                    warn "Власний drop-in не є schedule-only; залишено без змін: $file"
+                    ;;
+            esac
         else
-            status=$?
+            case $status in
+                0)
+                    warn "Сторонній schedule-only drop-in залишено без змін: $file"
+                    ;;
+                2)
+                    warn "Сторонній змішаний drop-in залишено без змін: $file"
+                    ;;
+            esac
         fi
-
-        case $status in
-            0)
-                if [[ $unit == snapper-timeline.timer ]]; then
-                    TIMELINE_DROPINS_TO_REMOVE+=("$file")
-                else
-                    CLEANUP_DROPINS_TO_REMOVE+=("$file")
-                fi
-                ;;
-            1)
-                ;;
-            2)
-                die "Drop-in $file містить разом розклад та інші налаштування. Автоматично його змінювати небезпечно; розділи налаштування вручну."
-                ;;
-            *)
-                die "Не вдалося перевірити drop-in: $file"
-                ;;
-        esac
     done
 }
 
-write_timer_override() {
-    local unit=$1 calendar=$2 persistent=$3
-    local dir="/etc/systemd/system/${unit}.d"
-    local file="${dir}/zz-setup-snapper-weekly.conf"
-    local marker='# Єдиний розклад, керований setup-snapper.sh.'
+timer_dropin_path() {
+    local unit=$1
+
+    printf '%s/%s.d/%s\n' \
+        "$SYSTEMD_UNIT_DIR" \
+        "$unit" \
+        "$TIMER_DROPIN_FILENAME"
+}
+
+prepare_timer_override() {
+    local unit=$1
+    local calendar=$2
+    local persistent=$3
+    local dir="${SYSTEMD_UNIT_DIR}/${unit}.d"
     local temp
 
-    [[ -f /usr/lib/systemd/system/$unit || -f /etc/systemd/system/$unit ]] ||
+    [[ -f /usr/lib/systemd/system/$unit ||
+        -f ${SYSTEMD_UNIT_DIR}/$unit ]] ||
         die "Не знайдено systemd unit: $unit"
 
     install -d -m 0755 -- "$dir"
 
-    if [[ -e $file ]]; then
-        die "Цільовий файл $file уже існує та не був визначений як безпечний schedule-only drop-in."
-    fi
-
     temp=$(mktemp "${dir}/.zz-setup-snapper.XXXXXX")
+    register_temp "$temp"
 
     cat >"$temp" <<EOF_TIMER
-$marker
+$TIMER_DROPIN_MARKER
 [Timer]
 OnCalendar=
 OnActiveSec=
@@ -415,60 +811,88 @@ AccuracySec=$TIMER_ACCURACY
 EOF_TIMER
 
     chmod 0644 "$temp"
-    mv -f -- "$temp" "$file"
-    ok "Створено єдиний розклад $unit: $calendar."
+
+    printf '%s\n' "$temp"
 }
 
 configure_timers() {
     local file
+    local timeline_temp
+    local cleanup_temp
+    local timeline_target
+    local cleanup_target
 
     collect_timer_dropins snapper-timeline.timer
     collect_timer_dropins snapper-cleanup.timer
 
-    local timeline_target='/etc/systemd/system/snapper-timeline.timer.d/zz-setup-snapper-weekly.conf'
-    local cleanup_target='/etc/systemd/system/snapper-cleanup.timer.d/zz-setup-snapper-weekly.conf'
+    timeline_target=$(timer_dropin_path snapper-timeline.timer)
+    cleanup_target=$(timer_dropin_path snapper-cleanup.timer)
 
-    if [[ -e $timeline_target ]] && [[ ! " ${TIMELINE_DROPINS_TO_REMOVE[*]} " == *" $timeline_target "* ]]; then
-        die "Цільовий файл $timeline_target існує та не є старим schedule-only drop-in."
+    if [[ -e $timeline_target || -L $timeline_target ]]; then
+        array_contains TIMELINE_DROPINS_TO_REMOVE "$timeline_target" ||
+            die "Цільовий файл $timeline_target існує та не належить скрипту."
     fi
-    if [[ -e $cleanup_target ]] && [[ ! " ${CLEANUP_DROPINS_TO_REMOVE[*]} " == *" $cleanup_target "* ]]; then
-        die "Цільовий файл $cleanup_target існує та не є старим schedule-only drop-in."
+
+    if [[ -e $cleanup_target || -L $cleanup_target ]]; then
+        array_contains CLEANUP_DROPINS_TO_REMOVE "$cleanup_target" ||
+            die "Цільовий файл $cleanup_target існує та не належить скрипту."
     fi
+
+    # Обидва нові файли готуються до видалення старих.
+    timeline_temp=$(prepare_timer_override \
+        snapper-timeline.timer \
+        "$TIMELINE_CALENDAR" \
+        "$(to_systemd_bool "$TIMELINE_PERSISTENT")")
+
+    cleanup_temp=$(prepare_timer_override \
+        snapper-cleanup.timer \
+        "$CLEANUP_CALENDAR" \
+        "$(to_systemd_bool "$CLEANUP_PERSISTENT")")
+
+    # Атомарна заміна цільових файлів.
+    # Старі власні файли з іншими назвами прибираються після заміни.
+    mv -f -- "$timeline_temp" "$timeline_target"
+    mv -f -- "$cleanup_temp" "$cleanup_target"
 
     for file in "${TIMELINE_DROPINS_TO_REMOVE[@]}"; do
-        log "Видалення старого schedule-only drop-in: $file"
-        rm -- "$file"
+        [[ $file == "$timeline_target" ]] && continue
+
+        log "Видалення старого власного drop-in: $file"
+        rm -f -- "$file"
     done
 
     for file in "${CLEANUP_DROPINS_TO_REMOVE[@]}"; do
-        log "Видалення старого schedule-only drop-in: $file"
-        rm -- "$file"
+        [[ $file == "$cleanup_target" ]] && continue
+
+        log "Видалення старого власного drop-in: $file"
+        rm -f -- "$file"
     done
 
-    write_timer_override snapper-timeline.timer \
-        "$TIMELINE_CALENDAR" "$(to_systemd_bool "$TIMELINE_PERSISTENT")"
-
-    write_timer_override snapper-cleanup.timer \
-        "$CLEANUP_CALENDAR" "$(to_systemd_bool "$CLEANUP_PERSISTENT")"
+    ok "Створено розклад timeline: $TIMELINE_CALENDAR."
+    ok "Створено розклад cleanup: $CLEANUP_CALENDAR."
 
     systemctl daemon-reload
 
     if [[ $TIMELINE_ENABLED == true ]]; then
         systemctl enable snapper-timeline.timer
         systemctl restart snapper-timeline.timer
-        ok 'Таймер timeline увімкнено та перезапущено з єдиним розкладом.'
+
+        ok 'Таймер timeline увімкнено та перезапущено.'
     else
         systemctl disable --now snapper-timeline.timer
-        warn 'Таймер timeline вимкнено відповідно до налаштувань.'
+
+        warn 'Таймер timeline вимкнено.'
     fi
 
     if [[ $CLEANUP_ENABLED == true ]]; then
         systemctl enable snapper-cleanup.timer
         systemctl restart snapper-cleanup.timer
-        ok 'Таймер cleanup увімкнено та перезапущено з єдиним розкладом.'
+
+        ok 'Таймер cleanup увімкнено та перезапущено.'
     else
         systemctl disable --now snapper-cleanup.timer
-        warn 'Таймер cleanup вимкнено відповідно до налаштувань.'
+
+        warn 'Таймер cleanup вимкнено.'
     fi
 
     if [[ $ENABLE_GRUB_BTRFSD == true ]]; then
@@ -477,42 +901,46 @@ configure_timers() {
             die 'Службу grub-btrfsd.service не знайдено.'
 
         systemctl enable --now grub-btrfsd.service
+
         ok 'Службу grub-btrfsd увімкнено.'
     fi
 }
 
 # ============================================================
-# Snapper watcher
+# SNAPper WATCHER
 # ============================================================
 
-file_has_managed_marker() {
-    local file=$1 current_marker=$2 legacy_marker=$3
-
-    grep -qF -- "$current_marker" "$file" ||
-        grep -qF -- "$legacy_marker" "$file"
-}
-
 configure_snapper_watch() {
-    local unit_file='/etc/systemd/system/snapper-watch.service'
+    local unit_file="${SYSTEMD_UNIT_DIR}/snapper-watch.service"
     local script_file='/usr/local/libexec/snapper-watch.sh'
 
     local unit_marker='# Керування snapper-watch.service: setup-snapper.sh.'
     local script_marker='# Керування snapper-watch helper: setup-snapper.sh.'
-
     local legacy_unit_marker='# Керування snapper-watch.service: setup-snapper-weekly.sh.'
-    local legacy_script_marker='# Керування snapper-watch helper: setup-snapper-weekly.sh.'
 
-    local config path snapshots_dir temp
+    local config
+    local path
+    local subvolume
+    local snapshots_dir
+    local temp
+
     local -a watch_paths=()
 
     if [[ $SNAPPER_WATCH_ENABLED != true ]]; then
-        if [[ -f $unit_file ]] &&
-            file_has_managed_marker "$unit_file" "$unit_marker" "$legacy_unit_marker"; then
-            systemctl disable --now snapper-watch.service
-            ok 'snapper-watch.service вимкнено; файли залишено для повторного ввімкнення.'
+        if [[ -e $unit_file || -L $unit_file ]]; then
+            if file_has_managed_marker \
+                "$unit_file" "$unit_marker" "$legacy_unit_marker"; then
+
+                systemctl disable --now snapper-watch.service
+
+                ok 'snapper-watch.service вимкнено; файли залишено.'
+            else
+                log 'Сторонню snapper-watch.service не змінюємо.'
+            fi
         else
-            log 'snapper-watch вимкнено в налаштуваннях; сторонню службу не змінюємо.'
+            log 'snapper-watch не встановлено.'
         fi
+
         return 0
     fi
 
@@ -520,11 +948,17 @@ configure_snapper_watch() {
         die 'Для snapper-watch потрібен inotify-tools.'
 
     for config in "${CONFIGS[@]}"; do
-        [[ -f /etc/snapper/configs/$config ]] || continue
+        [[ -f ${SNAPPER_CONFIG_DIR}/$config ]] || continue
+
         path=${CONFIG_PATHS[$config]:-}
+        subvolume=$(snapper_subvolume "$config")
+
+        if [[ -n $subvolume ]]; then
+            path=$subvolume
+        fi
 
         [[ -n $path ]] || {
-            warn "Для $config не задано CONFIG_PATHS; каталог не додано до snapper-watch."
+            warn "Не вдалося визначити шлях для $config."
             continue
         }
 
@@ -535,63 +969,93 @@ configure_snapper_watch() {
         fi
 
         if [[ -d $snapshots_dir ]]; then
-            watch_paths+=("$snapshots_dir")
+            if ! array_contains watch_paths "$snapshots_dir"; then
+                watch_paths+=("$snapshots_dir")
+            fi
         else
-            warn "Каталог $snapshots_dir не знайдено; його пропущено для snapper-watch."
+            warn "Каталог $snapshots_dir не знайдено; пропущено."
         fi
     done
 
     ((${#watch_paths[@]} > 0)) ||
-        die 'SNAPPER_WATCH_ENABLED=true, але не знайдено жодного доступного каталогу .snapshots.'
+        die 'Не знайдено жодного доступного каталогу .snapshots.'
 
-    if [[ -e $unit_file ]] &&
-        ! file_has_managed_marker "$unit_file" "$unit_marker" "$legacy_unit_marker"; then
-        die "$unit_file уже існує та не належить цьому скрипту. Сторонній файл не змінено."
+    # Захист від перезапису сторонньої systemd-служби.
+    if [[ -e $unit_file || -L $unit_file ]]; then
+        file_has_managed_marker \
+            "$unit_file" "$unit_marker" "$legacy_unit_marker" ||
+            die "$unit_file існує та не належить цьому скрипту."
     fi
 
-    if [[ -e $script_file ]] &&
-        ! file_has_managed_marker "$script_file" "$script_marker" "$legacy_script_marker"; then
-        die "$script_file уже існує та не належить цьому скрипту. Сторонній файл не змінено."
+    # Захист від перезапису стороннього helper.
+    if [[ -e $script_file || -L $script_file ]]; then
+        file_has_managed_marker \
+            "$script_file" "$script_marker" ||
+            die "$script_file існує та не належить цьому скрипту."
     fi
 
     install -d -m 0755 /usr/local/libexec
 
+    # --------------------------------------------------------
+    # Генерація watcher helper
+    # --------------------------------------------------------
+
     temp=$(mktemp /usr/local/libexec/.snapper-watch.XXXXXX)
+    register_temp "$temp"
 
     {
         printf '%s\n' '#!/usr/bin/env bash' "$script_marker" 'set -Eeuo pipefail' ''
+
         printf 'WATCH_PATHS=('
         printf ' %q' "${watch_paths[@]}"
         printf ' )\n'
 
         cat <<'WATCH_SCRIPT'
 
-# Перевіряємо тип знімка за метаданими Snapper.
-is_post_snapshot() {
+# Перевіряє, чи info.xml містить повне значення типу знімка.
+snapshot_type() {
     local info_file=$1
 
     [[ -f $info_file ]] || return 1
-    grep -Eq '<type>[[:space:]]*post[[:space:]]*</type>' "$info_file"
+
+    if grep -Eq '<type>[[:space:]]*post[[:space:]]*</type>' "$info_file"; then
+        printf 'post\n'
+        return 0
+    fi
+
+    if grep -Eq '<type>[[:space:]]*pre[[:space:]]*</type>' "$info_file"; then
+        printf 'pre\n'
+        return 0
+    fi
+
+    return 1
 }
 
-# Очікуємо завершення запису info.xml.
-# Перевіряємо стабільність розміру та часу зміни файлу.
-# Це дозволяє не читати метадані посеред запису.
+# Чекає на появу завершеного info.xml.
+# Після появи коректного type перевіряє стабільність файлу.
 wait_for_info_xml() {
     local info_file=$1
     local previous=''
     local current=''
+    local type=''
     local attempt
 
     for ((attempt = 0; attempt < 1200; attempt++)); do
         if [[ -f $info_file ]]; then
-            current=$(stat -c '%s:%y' -- "$info_file" 2>/dev/null || true)
+            type=$(snapshot_type "$info_file" 2>/dev/null || true)
 
-            if [[ -n $current && $current == "$previous" ]]; then
-                return 0
+            if [[ -n $type ]]; then
+                current=$(stat -c '%s:%y' -- "$info_file" 2>/dev/null || true)
+
+                if [[ -n $current && $current == "$previous" ]]; then
+                    printf '%s\n' "$type"
+                    return 0
+                fi
+
+                previous=$current
+            else
+                previous=''
             fi
-
-            previous=$current
         else
             previous=''
         fi
@@ -601,56 +1065,63 @@ wait_for_info_xml() {
 
     printf '[snapper-watch] Час очікування info.xml вичерпано: %s\n' \
         "$info_file" >&2
+
     return 1
 }
 
-# Перевіряємо новий каталог знімка.
-# Snapper використовує числові назви каталогів.
+# Обробляє один каталог знімка.
 process_snapshot_dir() {
     local snapshot_dir=$1
     local snapshot_name=${snapshot_dir##*/}
     local info_file="${snapshot_dir}/info.xml"
+    local type=''
 
     [[ $snapshot_name =~ ^[0-9]+$ ]] || return 1
     [[ -d $snapshot_dir ]] || return 1
 
-    if ! wait_for_info_xml "$info_file"; then
-        return 1
-    fi
+    type=$(wait_for_info_xml "$info_file") || return 1
 
-    is_post_snapshot "$info_file" || return 1
+    [[ $type == post ]] || return 1
 
     printf '[snapper-watch] Виявлено post-знімок: %s\n' "$snapshot_dir"
+
     return 0
 }
 
-# Запускаємо cleanup. systemctl start очікує завершення job systemd.
+# Запускає штатний cleanup через systemd.
 run_cleanup() {
+    local status=0
+
     printf '[snapper-watch] Період тиші завершено. Запускаю cleanup.\n'
 
     if systemctl start snapper-cleanup.service; then
         printf '[snapper-watch] snapper-cleanup.service успішно завершився.\n'
+        return 0
     else
-        local status=$?
-        printf '[snapper-watch] Помилка запуску snapper-cleanup.service (код %s).\n' "$status" >&2
-        return "$status"
+        status=$?
     fi
+
+    printf '[snapper-watch] Помилка запуску snapper-cleanup.service (код %s).\n' \
+        "$status" >&2
+
+    return "$status"
 }
 
+# ------------------------------------------------------------
+# Моніторинг
+#
 # ВАЖЛИВО:
-# Спостерігаємо тільки за верхнім рівнем .snapshots.
-# Не використовуємо --recursive, оскільки він обходить snapshot/
-# усередині кожного знімка та створює величезну кількість inotify watches.
-#
-# Події CREATE та MOVED_TO потрібні для виявлення нових каталогів.
-# Вміст snapshot/ не відстежується.
-#
-# Після виявлення каталогу перевіряємо його info.xml.
-# Debounce читає той самий потік подій через read -t, не блокуючи
-# отримання наступних подій на час очікування.
-set -o pipefail
+#   - не використовуємо --recursive;
+#   - відстежуємо лише верхній рівень .snapshots;
+#   - не створюємо watches для вмісту Btrfs snapshot/;
+#   - info.xml перевіряється після появи каталогу.
+# ------------------------------------------------------------
 
-if inotifywait \
+debounce=${SNAPPER_WATCH_DEBOUNCE:-60}
+
+set +e
+
+inotifywait \
     --monitor \
     --quiet \
     --event create \
@@ -663,7 +1134,6 @@ if inotifywait \
             continue
         fi
 
-        debounce=${SNAPPER_WATCH_DEBOUNCE:-60}
         deadline=$((SECONDS + 10#$debounce))
 
         while true; do
@@ -685,12 +1155,10 @@ if inotifywait \
             else
                 read_status=$?
 
-                # read повертає код понад 128 при завершенні timeout.
                 if ((read_status > 128)); then
                     break
                 fi
 
-                # EOF означає, що inotifywait завершився.
                 printf '[snapper-watch] Потік inotifywait завершився неочікувано.\n' >&2
                 exit 1
             fi
@@ -698,22 +1166,46 @@ if inotifywait \
 
         run_cleanup
     done
-then
-    printf '[snapper-watch] Потік inotifywait завершився неочікувано.\n' >&2
-    exit 1
-else
-    status=$?
-    printf '[snapper-watch] inotifywait завершився з помилкою (код %s).\n' "$status" >&2
-    exit "$status"
+
+pipeline_status=( "${PIPESTATUS[@]}" )
+
+set -e
+
+inotifywait_status=${pipeline_status[0]:-1}
+consumer_status=${pipeline_status[1]:-1}
+
+if ((inotifywait_status != 0)); then
+    printf '[snapper-watch] inotifywait завершився з помилкою (код %s).\n' \
+        "$inotifywait_status" >&2
+
+    exit "$inotifywait_status"
 fi
+
+if ((consumer_status != 0)); then
+    printf '[snapper-watch] Обробник подій завершився з помилкою (код %s).\n' \
+        "$consumer_status" >&2
+
+    exit "$consumer_status"
+fi
+
 WATCH_SCRIPT
     } >"$temp"
 
+    bash -n "$temp" ||
+        die 'Синтаксична помилка у згенерованому snapper-watch.sh.'
+
+    grep -qF -- "$script_marker" "$temp" ||
+        die 'У згенерованому watcher відсутній маркер власності.'
+
     chmod 0755 "$temp"
     install -m 0755 "$temp" "$script_file"
-    rm -f -- "$temp"
 
-    temp=$(mktemp /etc/systemd/system/.snapper-watch.XXXXXX)
+    # --------------------------------------------------------
+    # Генерація systemd unit
+    # --------------------------------------------------------
+
+    temp=$(mktemp "${SYSTEMD_UNIT_DIR}/.snapper-watch.XXXXXX")
+    register_temp "$temp"
 
     cat >"$temp" <<EOF_WATCH_UNIT
 $unit_marker
@@ -733,43 +1225,54 @@ WantedBy=multi-user.target
 EOF_WATCH_UNIT
 
     chmod 0644 "$temp"
-    install -m 0644 "$temp" "$unit_file"
-    rm -f -- "$temp"
+    mv -f -- "$temp" "$unit_file"
 
     systemctl daemon-reload
 
     systemctl enable snapper-watch.service
     systemctl restart snapper-watch.service
 
-    ok "snapper-watch.service перезапущено; відстежуються: ${watch_paths[*]}"
-    log "Post-події об'єднуються; cleanup запускається після ${SNAPPER_WATCH_DEBOUNCE} с тиші."
+    ok "snapper-watch.service перезапущено: ${watch_paths[*]}"
+    log "Debounce: ${SNAPPER_WATCH_DEBOUNCE} секунд."
+    log 'Watcher працює без рекурсивного обходу snapshot/.'
 }
+
+# ==================== СТАН СИСТЕМИ ==========================
 
 show_status() {
     local hook
 
     printf '\n'
     log 'Поточний стан таймерів Snapper:'
+
     systemctl list-timers --all \
-        snapper-timeline.timer snapper-cleanup.timer --no-pager
+        snapper-timeline.timer \
+        snapper-cleanup.timer \
+        --no-pager
 
     printf '\n'
     log 'Стан snapper-watch.service:'
+
     systemctl status snapper-watch.service --no-pager --full 2>/dev/null ||
         log 'snapper-watch.service не активна або не встановлена.'
 
     printf '\n'
     log 'Налаштовані конфігурації Snapper:'
+
     snapper list-configs
 
     printf '\n'
     log 'Поточні параметри snap-pac:'
+
     if pacman -Qq snap-pac >/dev/null 2>&1; then
         pacman -Q snap-pac
+
         printf 'Hooks pre/post:\n'
+
         for hook in \
             /usr/share/libalpm/hooks/05-snap-pac-pre.hook \
             /usr/share/libalpm/hooks/zz-snap-pac-post.hook; do
+
             [[ -e $hook ]] && pacman -Qo "$hook" || true
         done
     else
@@ -792,9 +1295,15 @@ show_status() {
     fi
 }
 
+# ==================== АРГУМЕНТИ =============================
+
 parse_arguments() {
+    (($# <= 1)) ||
+        die 'Дозволено лише один аргумент: --dry-run або --help.'
+
     case ${1:-} in
-        '') ;;
+        '')
+            ;;
         --dry-run)
             DRY_RUN=true
             ;;
@@ -802,8 +1311,8 @@ parse_arguments() {
             cat <<'HELP'
 Використання: sudo ./setup-snapper.sh [--dry-run]
 
-  --dry-run   Перевірити параметри та показати план без змін у системі.
-  --help      Показати цю довідку.
+  --dry-run   Перевірити параметри та показати план без змін.
+  --help      Показати довідку.
 HELP
             exit 0
             ;;
@@ -811,30 +1320,32 @@ HELP
             die "Невідомий аргумент: $1. Використай --help."
             ;;
     esac
-
-    (($# <= 1)) || die 'Дозволено лише один аргумент: --dry-run або --help.'
 }
+
+# ==================== DRY RUN ===============================
 
 show_dry_run_plan() {
     local file
-    local -a packages=(snapper btrfs-progs)
+    local -a packages=()
 
-    [[ $INSTALL_SNAP_PAC == true ]] && packages+=(snap-pac)
-    [[ $INSTALL_INOTIFY_TOOLS == true || $SNAPPER_WATCH_ENABLED == true ]] &&
-        packages+=(inotify-tools)
-    [[ $INSTALL_GRUB_BTRFS == true ]] && packages+=(grub-btrfs)
+    collect_packages packages
 
     collect_timer_dropins snapper-timeline.timer
     collect_timer_dropins snapper-cleanup.timer
 
     printf '\n'
-    log 'DRY-RUN: режим перевірки — жодних змін у системі не буде.'
-    log "Пакети, які були б перевірені/встановлені: ${packages[*]}"
+    log 'DRY-RUN: жодних змін у системі не буде.'
+
+    log "Пакети: ${packages[*]}"
     log "Конфігурації Snapper: ${CONFIGS[*]}"
+
     log "Timeline: enabled=$TIMELINE_ENABLED, calendar='$TIMELINE_CALENDAR', persistent=$TIMELINE_PERSISTENT"
     log "Cleanup: enabled=$CLEANUP_ENABLED, calendar='$CLEANUP_CALENDAR', persistent=$CLEANUP_PERSISTENT"
+
     log "Точність таймерів: $TIMER_ACCURACY"
+
     log "snapper-watch: enabled=$SNAPPER_WATCH_ENABLED, debounce=${SNAPPER_WATCH_DEBOUNCE}s"
+
     log "grub-btrfsd: enabled=$ENABLE_GRUB_BTRFSD"
 
     printf '\n'
@@ -845,10 +1356,11 @@ show_dry_run_plan() {
             printf '  [ВИДАЛИТИ] %s\n' "$file"
         done
     else
-        printf '  Старих schedule-only файлів немає.\n'
+        printf '  Старих власних schedule-only файлів немає.\n'
     fi
 
-    printf '  [СТВОРИТИ] /etc/systemd/system/snapper-timeline.timer.d/zz-setup-snapper-weekly.conf\n'
+    printf '  [СТВОРИТИ/ОНОВИТИ] %s\n' \
+        "$(timer_dropin_path snapper-timeline.timer)"
 
     printf '\n'
     log 'Drop-in-файли cleanup:'
@@ -858,33 +1370,46 @@ show_dry_run_plan() {
             printf '  [ВИДАЛИТИ] %s\n' "$file"
         done
     else
-        printf '  Старих schedule-only файлів немає.\n'
+        printf '  Старих власних schedule-only файлів немає.\n'
     fi
 
-    printf '  [СТВОРИТИ] /etc/systemd/system/snapper-cleanup.timer.d/zz-setup-snapper-weekly.conf\n'
+    printf '  [СТВОРИТИ/ОНОВИТИ] %s\n' \
+        "$(timer_dropin_path snapper-cleanup.timer)"
 
     printf '\n'
 
     if [[ $SNAPPER_WATCH_ENABLED == true ]]; then
         log 'Файли snapper-watch:'
+
         printf '  [СТВОРИТИ/ОНОВИТИ] /usr/local/libexec/snapper-watch.sh\n'
-        printf '  [СТВОРИТИ/ОНОВИТИ] /etc/systemd/system/snapper-watch.service\n'
-        log "Watcher відстежуватиме лише верхній рівень .snapshots."
-        log "Post-події об'єднуватимуться; cleanup запускатиметься після ${SNAPPER_WATCH_DEBOUNCE}s тиші."
-        log 'Активна служба буде перезапущена після оновлення файлів.'
+        printf '  [СТВОРИТИ/ОНОВИТИ] %s\n' \
+            "${SYSTEMD_UNIT_DIR}/snapper-watch.service"
+
+        log 'Моніторинг лише верхнього рівня .snapshots.'
+        log 'Рекурсивний обхід snapshot/ не використовується.'
+        log "Cleanup після ${SNAPPER_WATCH_DEBOUNCE}s тиші."
     else
-        log 'snapper-watch вимкнено; буде вимкнено лише службу з маркером цього скрипту.'
+        log 'snapper-watch вимкнено.'
     fi
 
-    log 'Сторонні drop-in-файли без параметрів розкладу залишаться без змін.'
-    log 'Змішані drop-in-файли блокують застосування для безпеки.'
-    log 'Політики Snapper були б застосовані до вказаних конфігурацій.'
-    ok 'DRY-RUN завершено: файли, пакети, конфігурації та служби не змінювалися.'
+    printf '\n'
+
+    log 'Сторонні drop-in-файли залишаються без змін.'
+    log 'Змішані drop-in-файли не видаляються.'
+    log 'Політики Snapper були б застосовані до вибраних конфігурацій.'
+    log 'snap-pac та його hooks не змінюються.'
+    log 'Резервні копії конфігурацій не створюються.'
+    log 'Пряме видалення Btrfs-знімків не виконується.'
+
+    ok 'DRY-RUN завершено.'
 }
+
+# ==================== MAIN ==================================
 
 main() {
     parse_arguments "$@"
-    require_root
+
+    require_base_commands
     validate
 
     if [[ $DRY_RUN == true ]]; then
@@ -892,17 +1417,22 @@ main() {
         return 0
     fi
 
+    require_root
+
     install_packages
     configure_snapper
     configure_timers
     configure_snapper_watch
     show_status
 
+    printf '\n'
+
     ok 'Налаштування Snapper завершено.'
     ok 'snap-pac не видалявся; його hooks не змінювалися.'
     ok 'Резервні копії конфігурацій не створювалися.'
     ok 'Команди прямого видалення знімків не виконувалися.'
-    log 'Надалі cleanup видалятиме лише знімки, що підпадають під налаштовані політики Snapper.'
+
+    log 'Cleanup надалі працюватиме за налаштованими політиками Snapper.'
 
     if [[ $SNAPPER_WATCH_ENABLED == true ]]; then
         ok 'snapper-watch.service налаштовано та перезапущено.'
@@ -911,4 +1441,7 @@ main() {
     fi
 }
 
-main "$@"
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    trap cleanup_temps EXIT
+    main "$@"
+fi
