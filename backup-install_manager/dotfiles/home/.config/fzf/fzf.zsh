@@ -448,7 +448,7 @@ fremove() {
 
 # >>> themes_manager >>>
 if [ -z "${FZF_TM_APPLIED:-}" ]; then
-    export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --color=fg=#E6E6E8,bg=#252629,hl=#5E9FE8,fg+=#F2F3F5,bg+=#292A2E,hl+=#91B8D8,info=#E8C57B,prompt=#8FD18F,pointer=#5E9FE8,marker=#F07178,spinner=#E8C57B,header=#A6A7AC,border=#48494F,label=#5E9FE8,preview-bg=#222326,preview-border=#48494F,query=#E6E6E8,disabled=#A6A7AC,gutter=#252629"
+    export FZF_DEFAULT_OPTS="${FZF_DEFAULT_OPTS:-} --color=fg:#E6E6E8,bg:#252629,hl:#5E9FE8,fg+:#F2F3F5,bg+:#292A2E,hl+:#91B8D8,info:#E8C57B,prompt:#8FD18F,pointer:#5E9FE8,marker:#F07178,spinner:#E8C57B,header:#A6A7AC,border:#48494F,label:#5E9FE8,preview-border:#48494F,query:#E6E6E8,disabled:#A6A7AC,gutter:#252629"
     FZF_TM_APPLIED=1
 fi
 # <<< themes_manager <<<

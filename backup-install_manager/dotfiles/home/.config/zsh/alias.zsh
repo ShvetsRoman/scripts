@@ -12,17 +12,19 @@ if command -v eza >/dev/null 2>&1; then
     alias la='eza -lgah --icons=always --color=always --group-directories-first'
     # Усі файли.
     alias lsa='eza -a --icons=always --color=always --group-directories-first'
-    # Дерево до N рівнів.
+    # Дерево каталогів до N рівнів.
     lt() {
-        if (($# != 1)); then
-            print -u2 'Використання: lt N (N — кількість рівнів)'
+        if (($# < 1 || $# > 2)); then
+            print -u2 'Використання: lt N [шлях]'
             return 2
         fi
         if [[ ! "$1" =~ '^[0-9]+$' ]] || (($1 < 1)); then
             print -u2 'Помилка: N має бути додатним цілим числом.'
             return 2
         fi
-        eza -lga --tree --level="$1" --icons=always --color=always --group-directories-first
+        local level="$1"
+        local target_path="${2:-.}"
+        eza -lga --tree --level="$level" --icons=always --color=always --group-directories-first "$target_path"
     }
 fi
 
