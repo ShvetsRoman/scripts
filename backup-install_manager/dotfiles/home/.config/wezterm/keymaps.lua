@@ -32,14 +32,14 @@ return {
 		}),
 	},
 
-	-- Ctrl+Shift+N — наступна вкладка
+	-- Ctrl+Shift+l — наступна вкладка
 	{
 		key = "l",
 		mods = "CTRL|SHIFT",
 		action = act.ActivateTabRelative(1),
 	},
 
-	-- Ctrl+Shift+P — попередня вкладка
+	-- Ctrl+Shift+h — попередня вкладка
 	{
 		key = "h",
 		mods = "CTRL|SHIFT",

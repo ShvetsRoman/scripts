@@ -4,7 +4,7 @@ local wezterm = require("wezterm")
 local appearance = {}
 
 -- THEME
-appearance.color_scheme = "nord"
+-- appearance.color_scheme = "nord"
 -- appearance.color_scheme = "OneDark (base16)"
 
 -- FONT
@@ -35,7 +35,8 @@ appearance.window_padding = {
 
 -- CURSOR
 -- appearance.default_cursor_style = "SteadyBlock"
-appearance.default_cursor_style = "BlinkingBlock"
+-- appearance.default_cursor_style = "BlinkingBlock"
+appearance.default_cursor_style = "BlinkingBar"
 appearance.cursor_blink_rate = 425
 appearance.cursor_blink_ease_in = "Constant"
 appearance.cursor_blink_ease_out = "Constant"
