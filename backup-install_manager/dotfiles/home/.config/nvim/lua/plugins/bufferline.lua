@@ -80,8 +80,8 @@ return {
 			-- Перемикання між буферами
 			{
 				"<Tab>",
-				"<cmd>BufferLineCyclePrev<cr>",
-				desc = "Попередній буфер",
+				"<cmd>BufferLineCycleNext<cr>",
+				desc = "Наступний буфер",
 			},
 			{
 				"<S-Tab>",

@@ -60,7 +60,7 @@ return {
 			change_neovim_cwd_on_close = false,
 
 			-- Масштаб плаваючого вікна.
-			floating_window_scaling_factor = 0.90,
+			floating_window_scaling_factor = 1,
 
 			-- Заокруглена рамка.
 			yazi_floating_window_border = "rounded",

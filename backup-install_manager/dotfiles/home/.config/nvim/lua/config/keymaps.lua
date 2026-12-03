@@ -3,6 +3,8 @@
 
 local map = vim.keymap.set
 
+map("n", "<leader>n", "<Nop>", { desc = "+Noice" })
+
 map({ "n", "v" }, "L", "$", { desc = "Перейти на кінець рядка" })
 map({ "n", "v" }, "H", "0", { desc = "Перейти на початок рядка" })
 
@@ -64,8 +66,9 @@ map("n", "<Esc>", "<cmd>nohlsearch<CR>", { desc = "Прибрати підсві
 
 map("n", "<leader>w", "<cmd>write<CR>", { desc = "Зберегти файл" })
 
+map("n", "<leader>s", "<Nop>", { desc = "+Split" })
 map("n", "<leader>sv", "<C-w>v", { desc = "Розділити вікно вертикально" })
-map("n", "<leader>sh", "<C-w>v", { desc = "Розділити вікно горизонтально" })
+map("n", "<leader>sh", "<C-w>s", { desc = "Розділити вікно горизонтально" })
 map("n", "<leader>sx", "<cmd>close<CR>", { desc = "Закрити вікно" })
 
 map("n", "<C-h>", "<C-w>h", { desc = "Перейти у вікно ліворуч" })
@@ -82,6 +85,21 @@ map("v", "J", ":m '>+1<CR>gv=gv", { desc = "Перемістити виділе�
 map("v", "K", ":m '<-2<CR>gv=gv", { desc = "Перемістити виділення вгору" })
 map("v", "<", "<gv", { desc = "Зменшити відступ" })
 map("v", ">", ">gv", { desc = "Збільшити відступ" })
+
+map("n", "<leader>z", "<Nop>", { desc = "+Згортання коду" })
+map("n", "<leader>zc", "zc", { desc = "Згорнути блок" })
+map("n", "<leader>zo", "zo", { desc = "Розгорнути блок" })
+map("n", "<leader>za", "za", { desc = "Перемкнути згортання" })
+map("n", "<leader>zC", "zC", { desc = "Рекурсивно згорнути блок" })
+map("n", "<leader>zO", "zO", { desc = "Рекурсивно розгорнути блок" })
+map("n", "<leader>zA", "zA", { desc = "Рекурсивно перемкнути згортання" })
+map("n", "<leader>zM", "zM", { desc = "Згорнути всі блоки" })
+map("n", "<leader>zR", "zR", { desc = "Розгорнути всі блоки" })
+map("n", "<leader>zj", "zj", { desc = "Наступний блок" })
+map("n", "<leader>zk", "zk", { desc = "Попередній блок" })
+map("n", "<leader>zh", "<cmd>help fold-commands<CR>", {
+	desc = "Довідка зі згортання",
+})
 
 map({ "n", "x" }, "j", "v:count == 0 ? 'gj' : 'j'", {
 	expr = true,
