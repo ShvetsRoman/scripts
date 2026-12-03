@@ -10,7 +10,6 @@
 # >>> themes_manager >>>
 source "${ZSH_CONFIG_DIR:-/home/roman/.config/zsh}/colors.zsh"
 # <<< themes_manager <<<
-# typeset -g ZSH_TM_BLUE='#81A1C1'      # Синій
 
 # ============================================================
 # ZSH AUTOSUGGESTIONS
