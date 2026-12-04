@@ -7,7 +7,7 @@
 - `sites/<назва>.conf` — повний самодостатній конфіг конкретного сайта.
 - `sites/templates.conf` — еталон із повним переліком налаштувань; скопіюйте його під нову назву.
 
-Окремого `defaults.conf` або профілів режиму немає. Якщо ключа немає у конфігу сайта, інсталятор зупиняється з помилкою, а не підставляє приховане значення.
+Окремого `defaults.conf` або профілів режиму немає. Якщо ключа немає у конфігу сайту, інсталятор зупиняється з помилкою, а не підставляє приховане значення. Виняток — `INSTALL_DIR`: порожнє значення або відсутність ключа означають `~/<назва сайту>`.
 
 Пріоритет: **конфіг сайта → CLI**. Назва сайта не задає режим: один і той самий конфіг можна запустити як `--mode lan`, `--mode internet` або `--mode internet --central-proxy`.
 
@@ -48,6 +48,9 @@
 
 ```ini
 # configs/sites/blog.conf
+# --- Каталог встановлення ---
+INSTALL_DIR=
+
 PROJECT_PREFIX=wp
 PROJECT_NAME=blog
 SITE_TITLE=Мій блог
@@ -150,6 +153,7 @@ grep -E 'DEPLOY_MODE|DEPLOY_VARIANT|SITE_DOMAIN' ~/blog/.env
 
 ## Ключі за призначенням
 
+- Каталог встановлення: `INSTALL_DIR`; за замовчуванням — `~/<назва сайту>`.
 - Ідентичність: `PROJECT_PREFIX`, `PROJECT_NAME`, `SITE_TITLE`.
 - Домени та ACME: `LAN_DOMAIN`, `PUBLIC_DOMAIN`, `ACME_EMAIL`, `ADMIN_EMAIL`.
 - Образи: `WORDPRESS_IMAGE`, `WPCLI_IMAGE`, `NGINX_IMAGE`, `MYSQL_IMAGE` (MariaDB), `TRAEFIK_IMAGE`, `REDIS_IMAGE`.

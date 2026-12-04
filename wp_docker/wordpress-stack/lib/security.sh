@@ -29,14 +29,22 @@ validate_required_config_keys() {
 }
 
 # Завантажує єдиний самодостатній конфіг сайту й застосовує CLI.
-# Тут немає defaults чи профілів: усе, чого немає в конфігу, вважається помилкою.
+# Тут немає defaults чи профілів: обов'язкові ключі мають бути в конфігу,
+# а INSTALL_DIR не обов'язковий і залишається за замовчуванням ~/<site>.
 # Наприкінці обчислюються похідні значення: домен, схема, cookie, варіант і TLS.
 load_configuration() {
+    local install_dir_cli="${INSTALL_DIR:-}"
     [[ "$MODE" == lan || "$MODE" == internet ]] || { usage >&2; die "Обов'язково вкажіть --mode lan або --mode internet"; }
-    valid_slug "$SITE" || die "Некоректне ім'я сайта: $SITE"
+    valid_slug "$SITE" || die "Некоректне ім'я сайту: $SITE"
 
     load_config "$ROOT/configs/sites/${SITE}.conf"
     validate_required_config_keys
+
+    # --dir має пріоритет над значенням INSTALL_DIR у конфігу сайту.
+    if [[ -n "$install_dir_cli" ]]; then
+        INSTALL_DIR="$install_dir_cli"
+    fi
+
 
     [[ "${WP_PASSWORD_STDIN_REQUESTED:-false}" != true || -n "$WP_PASSWORD_OVERRIDE" ]] || die "Пароль зі stdin не може бути порожнім"
     [[ "$REDIS_CLI" != true ]] || ENABLE_REDIS=true

@@ -104,6 +104,17 @@ if grep -q 'wp db check' "$SITE_DIR/scripts/wp-install.sh"; then
     exit 1
 fi
 
+# Каталог встановлення задається у *.conf; --dir має пріоритет над INSTALL_DIR.
+cp "$ROOT/configs/sites/templates.conf" "$HSTS_CONF"
+sed -i "s|^INSTALL_DIR=.*|INSTALL_DIR=$TEMP_HOME/from-conf|" "$HSTS_CONF"
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start >/dev/null
+INSTALL_FROM_CONF="$TEMP_HOME/from-conf"
+[[ -f "$INSTALL_FROM_CONF/.env" ]]
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "$TEMP_HOME/from-cli" >/dev/null
+INSTALL_FROM_CLI="$TEMP_HOME/from-cli"
+[[ -f "$INSTALL_FROM_CLI/.env" ]]
+rm -f "$HSTS_CONF"
+
 # Назва WordPress з пробілами/спецсимволами має лишатися одним env-значенням.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --title 'Домашній сайт: тест $1 "реліз"' \
     --no-start --dir "$TEMP_HOME/title-test" >/dev/null
