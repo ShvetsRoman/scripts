@@ -4,13 +4,15 @@
 
 # --- Шлях інсталяції ---
 
-# Визначає абсолютний каталог сайту, розкриває ~, $HOME або ${HOME} і забороняє небезпечні системні шляхи.
+# Визначає абсолютний каталог сайту, розкриває ~, $HOME, ${HOME}, ${PROJECT_NAME} або $PROJECT_NAME і забороняє небезпечні системні шляхи.
 # Типово сайт створюється в ~/<site>, якщо INSTALL_DIR не задано; --dir має пріоритет над конфігом.
 resolve_install_path() {
     local install_dir="${INSTALL_DIR:-$HOME/$SITE}"
     install_dir="${install_dir/#\~/$HOME}"
     install_dir="${install_dir//"\${HOME}"/$HOME}"
     install_dir="${install_dir//"\$HOME"/$HOME}"
+    install_dir="${install_dir//"\${PROJECT_NAME}"/$PROJECT_NAME}"
+    install_dir="${install_dir//"\$PROJECT_NAME"/$PROJECT_NAME}"
     INSTALL_DIR="$install_dir"
     [[ "$INSTALL_DIR" == /* ]] || die "Шлях INSTALL_DIR (--dir) має бути абсолютним"
     command -v realpath >/dev/null 2>&1 || die "Потрібна команда realpath"

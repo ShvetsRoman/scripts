@@ -120,6 +120,12 @@ HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --
 sed -i "s|^INSTALL_DIR=.*|INSTALL_DIR=~/from-tilde|" "$HSTS_CONF"
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start >/dev/null
 [[ -f "$TEMP_HOME/from-tilde/.env" ]]
+
+# Підстановка ${PROJECT_NAME} та $PROJECT_NAME має підставлятися значенням PROJECT_NAME.
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "\$HOME/01_project/docker/\$PROJECT_NAME" --project-name test-proj >/dev/null
+[[ -f "$TEMP_HOME/01_project/docker/test-proj/.env" ]]
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "\$HOME/01_project/docker/\${PROJECT_NAME}" --project-name test-proj >/dev/null
+[[ -f "$TEMP_HOME/01_project/docker/test-proj/.env" ]]
 rm -f "$HSTS_CONF"
 
 # Назва WordPress з пробілами/спецсимволами має лишатися одним env-значенням.

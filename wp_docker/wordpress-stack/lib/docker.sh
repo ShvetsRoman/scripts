@@ -110,7 +110,14 @@ check_nginx_config() {
     if ! command -v docker >/dev/null 2>&1; then
         return 0
     fi
-    if ! (cd "$INSTALL_DIR" && docker compose run --rm --no-deps --entrypoint nginx nginx -t); then
+    # Nginx -t вимагає резолвований upstream, а WordPress-сервіс не стартував ще до перевірки.
+    # Тому для синтаксичної перевірки підключаємо тимчасовий /etc/hosts з адресою upstream.
+    local hosts_file
+    hosts_file="$(mktemp)"
+    printf '127.0.0.1 wordpress\n' > "$hosts_file"
+    if ! (cd "$INSTALL_DIR" && docker compose run --rm --no-deps -v "$hosts_file:/etc/hosts" --entrypoint nginx nginx -t); then
+        rm -f "$hosts_file"
         die "Згенерований Nginx-конфіг не проходить перевірку"
     fi
+    rm -f "$hosts_file"
 }
