@@ -2,53 +2,87 @@
 # Перевіряємо безпечність налаштувань і параметрів розгортання.
 # shellcheck disable=SC2034
 
-# Завантажуємо конфігурації з фіксованим пріоритетом і застосовуємо CLI.
+# --- Самодостатній конфіг ---
+
+# Повний перелік ключів, які зобов'язаний містити кожен конфіг сайту.
+# Якщо додаєте новий параметр у шаблон, додайте його і сюди, і в templates.conf.
+REQUIRED_CONFIG_KEYS=(
+    PROJECT_PREFIX PROJECT_NAME WORDPRESS_IMAGE WPCLI_IMAGE NGINX_IMAGE MYSQL_IMAGE
+    TRAEFIK_IMAGE REDIS_IMAGE MYSQL_DATABASE MYSQL_USER NGINX_HOST_PORT
+    PHP_MEMORY_LIMIT UPLOAD_LIMIT POST_MAX_SIZE MAX_EXECUTION_TIME MAX_INPUT_VARS
+    DB_MEMORY_LIMIT WP_MEMORY_LIMIT WPCLI_MEMORY_LIMIT NGINX_MEMORY_LIMIT
+    TRAEFIK_MEMORY_LIMIT REDIS_MEMORY_LIMIT REDIS_MAXMEMORY PIDS_LIMIT DB_PIDS_LIMIT
+    BACKUP_RETENTION_DAYS BACKUP_INCLUDE_FILES FRONTEND_SUBNET PROXY_NETWORK PROXY_SUBNET
+    LAN_DOMAIN PUBLIC_DOMAIN ACME_EMAIL SITE_TITLE ADMIN_USER ADMIN_EMAIL
+    ENABLE_REDIS ENABLE_CRON ENABLE_FAIL2BAN ENABLE_HSTS SSH_PORT
+    WORDPRESS_LANG_INSTALL WORDPRESS_THEMES_INSTALL WORDPRESS_THEMES_ACTIVATE
+    WORDPRESS_PLUGINS_INSTALL
+)
+
+# Перевіряємо, що конфіг не покладається на приховані defaults.
+validate_required_config_keys() {
+    local key
+    for key in "${REQUIRED_CONFIG_KEYS[@]}"; do
+        [[ "${CONFIG_KEYS_SEEN[$key]:-0}" == 1 ]] ||
+            die "У конфігу $CONFIG_FILE відсутній обов'язковий ключ: $key"
+    done
+}
+
+# Завантажує єдиний самодостатній конфіг сайту й застосовує CLI.
+# Тут немає defaults чи профілів: усе, чого немає в конфігу, вважається помилкою.
+# Наприкінці обчислюються похідні значення: домен, схема, cookie, варіант і TLS.
 load_configuration() {
     [[ "$MODE" == lan || "$MODE" == internet ]] || { usage >&2; die "Обов'язково вкажіть --mode lan або --mode internet"; }
     valid_slug "$SITE" || die "Некоректне ім'я сайта: $SITE"
 
-    load_config "$ROOT/configs/defaults/defaults.conf"
-    load_config "$ROOT/configs/profiles/${MODE}.conf"
     load_config "$ROOT/configs/sites/${SITE}.conf"
+    validate_required_config_keys
 
-    [[ "$STAGING_CLI" != true ]] || ACME_STAGING=true
     [[ "${WP_PASSWORD_STDIN_REQUESTED:-false}" != true || -n "$WP_PASSWORD_OVERRIDE" ]] || die "Пароль зі stdin не може бути порожнім"
     [[ "$REDIS_CLI" != true ]] || ENABLE_REDIS=true
     [[ "$CRON_CLI" != true ]] || ENABLE_CRON=true
     [[ "$FAIL2BAN_CLI" != true ]] || ENABLE_FAIL2BAN=true
     [[ "$FIREWALL_CLI" != true ]] || MANAGE_FIREWALL=true
     [[ -z "$SSH_PORT_CLI" ]] || SSH_PORT="$SSH_PORT_CLI"
-    [[ "$NO_TRAEFIK_CLI" != true ]] || NO_TRAEFIK=true
 
-    DOMAIN="${DOMAIN:-${SITE_DOMAIN:-}}"
-    EMAIL="${EMAIL:-${ACME_EMAIL:-}}"
-    NGINX_HOST_PORT="${NGINX_HOST_PORT:-80}"
-    [[ -z "$NGINX_HOST_PORT_OVERRIDE" ]] || NGINX_HOST_PORT="$NGINX_HOST_PORT_OVERRIDE"
-    SITE_TITLE="${TITLE_OVERRIDE:-${SITE_TITLE:-$SITE}}"
+    # CLI-перекриття мають пріоритет над значеннями конфігу.
     ADMIN_USER="${ADMIN_USER_OVERRIDE:-${ADMIN_USER:-admin}}"
     ADMIN_EMAIL="${ADMIN_EMAIL_OVERRIDE:-${ADMIN_EMAIL:-}}"
     PROJECT_NAME="${PROJECT_NAME_OVERRIDE:-${PROJECT_NAME:-}}"
     [[ -n "$PROJECT_NAME" ]] || PROJECT_NAME="${PROJECT_PREFIX}-${SITE}"
+    SITE_TITLE="${TITLE_OVERRIDE:-${SITE_TITLE:-$SITE}}"
+    NGINX_HOST_PORT="${NGINX_HOST_PORT_OVERRIDE:-$NGINX_HOST_PORT}"
+    FRONTEND_SUBNET="${FRONTEND_SUBNET_OVERRIDE:-$FRONTEND_SUBNET}"
 
-    ENABLE_REDIS="${ENABLE_REDIS:-false}"
-    ENABLE_CRON="${ENABLE_CRON:-false}"
-    ENABLE_FAIL2BAN="${ENABLE_FAIL2BAN:-false}"
     MANAGE_FIREWALL="${MANAGE_FIREWALL:-false}"
-    NO_TRAEFIK="${NO_TRAEFIK:-false}"
-    ENABLE_HSTS="${ENABLE_HSTS:-false}"
-    ACME_STAGING="${ACME_STAGING:-false}"
-    ENABLE_TRAEFIK="${ENABLE_TRAEFIK:-false}"
-    SSH_PORT="${SSH_PORT:-22}"
-    PROXY_NETWORK="${PROXY_NETWORK:-wp_proxy}"
-    PROXY_SUBNET="${PROXY_SUBNET:-172.31.250.0/24}"
-    FRONTEND_SUBNET="${FRONTEND_SUBNET_OVERRIDE:-auto}"
-    WORDPRESS_LANG_INSTALL="${WORDPRESS_LANG_INSTALL:-}"
-    WORDPRESS_THEMES_INSTALL="${WORDPRESS_THEMES_INSTALL:-}"
-    WORDPRESS_THEMES_ACTIVATE="${WORDPRESS_THEMES_ACTIVATE:-}"
-    WORDPRESS_PLUGINS_INSTALL="${WORDPRESS_PLUGINS_INSTALL:-}"
-    BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
-    BACKUP_INCLUDE_FILES="${BACKUP_INCLUDE_FILES:-true}"
+    ACME_STAGING=false
 
+    # Режим визначає лише публікацію; варіант — спосіб доставки TLS.
+    # LAN: прямий порт Nginx, без HTTPS. Internet: власний або центральний Traefik.
+    case "$MODE" in
+        lan)
+            [[ "$CENTRAL_PROXY_CLI" != true ]] || die "--central-proxy доступний лише для --mode internet"
+            DEPLOY_VARIANT="lan"
+            DOMAIN="${DOMAIN_CLI:-$LAN_DOMAIN}"
+            EMAIL=""
+            PUBLIC_SCHEME=http
+            SECURE_COOKIE=0
+            ;;
+        internet)
+            if [[ "$CENTRAL_PROXY_CLI" == true ]]; then
+                DEPLOY_VARIANT="internet-central-proxy"
+            else
+                DEPLOY_VARIANT="internet-own-traefik"
+            fi
+            DOMAIN="${DOMAIN_CLI:-$PUBLIC_DOMAIN}"
+            EMAIL="${EMAIL:-$ACME_EMAIL}"
+            PUBLIC_SCHEME=https
+            SECURE_COOKIE=1
+            [[ "$STAGING_CLI" != true ]] || ACME_STAGING=true
+            ;;
+    esac
+    # SITE_DOMAIN — сумісна назва для compose і скриптів; у конфігу її більше немає.
+    SITE_DOMAIN="$DOMAIN"
 }
 
 # Визначаємо унікальну підмережу frontend для нового сайта.
@@ -84,7 +118,7 @@ resolve_nginx_port() {
 validate_proxy_configuration() {
     [[ "$MODE" == internet ]] || die "Central proxy створюється лише в режимі --mode internet"
     [[ "$INIT_PROXY" == true ]] || die "Внутрішня помилка: validate_proxy_configuration без --init-proxy"
-    [[ "$NO_TRAEFIK" != true ]] || die "--init-proxy не сумісний із --no-traefik"
+    [[ "$CENTRAL_PROXY_CLI" != true ]] || die "--init-proxy не сумісний із --central-proxy"
     valid_slug "$PROJECT_NAME" || die "Некоректне ім'я Docker Compose проєкту для central proxy"
     [[ "$PROXY_NETWORK" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$ ]] || die "Некоректна назва PROXY_NETWORK"
     [[ "$PROXY_NETWORK" != *$'\n'* && "$PROXY_NETWORK" != *$'\r'* ]] || die "PROXY_NETWORK не може містити переноси рядків"
@@ -103,9 +137,11 @@ validate_proxy_configuration() {
     fi
 }
 
+# Перевіряє всі значення, які потраплять у файли, Docker і WordPress.
+# Спершу формати, потім сумісність режиму з HSTS і — наприкінці — списки пакетів.
 validate_configuration() {
     local key value list_name item
-    for key in ENABLE_REDIS ENABLE_CRON ENABLE_FAIL2BAN MANAGE_FIREWALL NO_TRAEFIK ENABLE_HSTS ACME_STAGING ENABLE_TRAEFIK BACKUP_INCLUDE_FILES; do
+    for key in ENABLE_REDIS ENABLE_CRON ENABLE_FAIL2BAN MANAGE_FIREWALL ENABLE_HSTS BACKUP_INCLUDE_FILES; do
         value="${!key}"
         [[ "$value" == true || "$value" == false ]] || die "$key має бути true або false"
     done
@@ -151,27 +187,22 @@ validate_configuration() {
         die "BACKUP_RETENTION_DAYS має бути цілим числом понад нуль"
     fi
 
+    # Internet вимагає домен і email для ACME; LAN — ні.
     if [[ "$MODE" == internet ]]; then
-        [[ -n "$DOMAIN" ]] || die "Для Internet потрібен --domain або SITE_DOMAIN"
+        [[ -n "$DOMAIN" ]] || die "Для Internet задайте PUBLIC_DOMAIN у конфігу або --domain"
         [[ "$EMAIL" != *$'\n'* && "$EMAIL" != *$'\r'* ]] || die "ACME_EMAIL не може містити переноси рядків"
         valid_domain "$DOMAIN" || die "Некоректний домен: $DOMAIN"
-        [[ -n "$EMAIL" ]] || die "Для Internet потрібен --email або ACME_EMAIL"
+        [[ -n "$EMAIL" ]] || die "Для Internet задайте ACME_EMAIL у конфігу або --email"
         valid_email "$EMAIL" || die "Некоректна адреса email: $EMAIL"
-        PUBLIC_SCHEME=https SECURE_COOKIE=1
-        if [[ "$NO_TRAEFIK" != true && "$ENABLE_TRAEFIK" != true ]]; then
-            die "Internet-профіль вимагає ENABLE_TRAEFIK=true; для central proxy використайте --no-traefik"
-        fi
     else
-        DOMAIN="${DOMAIN:-wp.home.arpa}"
+        [[ -n "$DOMAIN" ]] || die "Для LAN задайте LAN_DOMAIN у конфігу або --domain"
         [[ "$DOMAIN" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$ ]] ||
             die "Некоректне LAN-ім'я хоста: $DOMAIN"
-        PUBLIC_SCHEME=http EMAIL="" SECURE_COOKIE=0 ENABLE_HSTS=false
-        [[ "$ENABLE_TRAEFIK" == false ]] || die "LAN-профіль використовує прямий порт Nginx; змініть профіль ENABLE_TRAEFIK=false"
     fi
-    [[ "$NO_TRAEFIK" != true || "$MODE" == internet ]] || die "--no-traefik доступний лише для Internet-режиму"
-    [[ "$INIT_PROXY" != true || ( "$MODE" == internet && "$NO_TRAEFIK" != true ) ]] ||
-        die "--init-proxy потребує Internet-режиму та власного proxy"
+    [[ "$INIT_PROXY" != true || "$DEPLOY_VARIANT" == internet-own-traefik ]] ||
+        die "--init-proxy потребує Internet-режиму без --central-proxy"
 
+    # Списки тем і плагінів — це slug-и через пробіл; жодних URL чи shell-фрагментів.
     for list_name in WORDPRESS_THEMES_INSTALL WORDPRESS_PLUGINS_INSTALL; do
         read -r -a items <<< "${!list_name}"
         for item in "${items[@]}"; do
@@ -188,5 +219,6 @@ validate_configuration() {
         die "Активна тема має бути присутня у WORDPRESS_THEMES_INSTALL"
     fi
 
+    # Автоматичне редагування firewall поки не реалізоване; краще явна помилка, ніж часткові правила.
     [[ "$MANAGE_FIREWALL" != true ]] || die "--manage-firewall наразі не підтримується; налаштуйте firewall окремо, не змінюючи правила автоматично"
 }

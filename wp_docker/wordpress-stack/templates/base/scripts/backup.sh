@@ -20,6 +20,8 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/wordpress-backup.XXXXXX")"
 cleanup() { rm -f -- "$temporary"; rm -rf -- "$work"; }
 trap cleanup EXIT
 
+# Повний режим: дамп бази + .env + файли WordPress в один архів.
+# Архів створюється в тимчасовому каталозі й перейменовується лише після успіху.
 if [[ "${BACKUP_INCLUDE_FILES:-false}" == true ]]; then
     install -m 0600 /dev/null "$work/database.sql"
     (
@@ -40,6 +42,7 @@ if [[ "${BACKUP_INCLUDE_FILES:-false}" == true ]]; then
     find backups -type f -name "${COMPOSE_PROJECT_NAME}-full-*.tar.gz" -mtime "+${BACKUP_RETENTION_DAYS:-14}" -delete
     printf 'Повну резервну копію створено: %s\n' "$output"
 else
+    # Режим лише бази: швидше й менше, але файли WordPress не відновлюються.
     temporary="${SITE_DIR}/backups/${COMPOSE_PROJECT_NAME}-db-${stamp}.sql.gz.tmp"
     install -m 0600 /dev/null "$temporary"
     (

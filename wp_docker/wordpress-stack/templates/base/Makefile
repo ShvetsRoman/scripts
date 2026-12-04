@@ -1,4 +1,5 @@
 # Набір коротких команд для керування окремою інсталяцією WordPress.
+# Кожна ціль із ## з’являється в make help; дані й контейнери не видаляються без явної команди.
 SHELL := /bin/bash
 COMPOSE := docker compose
 TOOLS := docker compose --profile tools

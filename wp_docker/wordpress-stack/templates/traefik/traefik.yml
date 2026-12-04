@@ -1,0 +1,34 @@
+# Статична конфігурація Traefik; генерується wordpress-stack.sh.
+# WARN достатньо для роботи; ping потрібен healthcheck, dashboard навмисно вимкнений.
+log:
+  level: WARN
+ping: {}
+api:
+  dashboard: false
+# web — HTTP для ACME challenge, websecure — HTTPS для сайтів.
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+# Сайти знаходяться через Docker-лейбли; без exposedByDefault контейнери не публікуються випадково.
+providers:
+  docker:
+    endpoint: "unix:///var/run/docker.sock"
+    exposedByDefault: false
+    network: "${TRAEFIK_NETWORK}"
+# ACME HTTP-01: сертифікати Let's Encrypt зберігаються в ./letsencrypt/acme.json.
+# ${ACME_CA_SERVER} підставляє staging URL лише за --staging.
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: "${ACME_EMAIL}"
+      storage: "/letsencrypt/acme.json"
+      httpChallenge:
+        entryPoint: web
+${ACME_CA_SERVER}

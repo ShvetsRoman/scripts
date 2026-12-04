@@ -1,0 +1,6 @@
+# LAN-варіант: єдиний публічний порт Nginx, без Traefik і HTTPS.
+# Порт береться з конфігу сайту або --nginx-port, щоб не конфліктувати з іншими сайтами.
+services:
+  nginx:
+    ports:
+      - "${NGINX_HOST_PORT}:80"

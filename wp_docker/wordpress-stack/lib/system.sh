@@ -20,6 +20,8 @@ site_owner() {
     fi
 }
 
+# Створює /etc/cron.d-задачу: щоденний backup і ротацію журналів Nginx.
+# Задача виконується від власника каталогу, а не від root, щоб файли не змінювали власника.
 install_cron_tasks() {
     local owner cron_file cron_temp
     owner="$(site_owner)"
@@ -27,6 +29,7 @@ install_cron_tasks() {
     [[ -d /etc/cron.d ]] || die "Не знайдено /etc/cron.d; встановіть системний cron"
     cron_temp="$(mktemp /tmp/wordpress-stack-cron.XXXXXX)"
     trap 'rm -f -- "$cron_temp"' RETURN
+    # 05:00 — резервна копія, 05:35 — ротація журналів; час рознесено, щоб не перекривалися.
     cat > "$cron_temp" <<EOF
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -38,6 +41,8 @@ EOF
     trap - RETURN
 }
 
+# Встановлює filter/jail для Fail2ban і перевіряє конфігурацію через fail2ban-client -t.
+# Якщо перевірка не пройшла, служба не перезапускається — це захищає наявні правила.
 install_fail2ban_config() {
     command -v systemctl >/dev/null 2>&1 || die "Автоматичне налаштування Fail2ban підтримується лише через systemd"
     command -v fail2ban-client >/dev/null 2>&1 || die "Встановіть Fail2ban окремо перед --enable-fail2ban"
@@ -45,9 +50,10 @@ install_fail2ban_config() {
     local filter_file="/etc/fail2ban/filter.d/wordpress-stack-${PROJECT_NAME}.conf"
     local jail_file="/etc/fail2ban/jail.d/wordpress-stack-${PROJECT_NAME}.conf"
     local jail_temp
-    [[ -f "$ROOT/templates/fail2ban/filter.conf" ]] || die "Не знайдено шаблон фільтра Fail2ban"
+    [[ -f "$ROOT/templates/base/fail2ban/filter.conf" ]] || die "Не знайдено шаблон фільтра Fail2ban"
     jail_temp="$(mktemp /tmp/wordpress-fail2ban-jail.XXXXXX)"
     trap 'rm -f -- "$jail_temp"' RETURN
+    # [sshd] — базова перевірка SSH; [wordpress-*] читає Nginx access.log через polling.
     cat > "$jail_temp" <<EOF
 [sshd]
 enabled = true
@@ -61,7 +67,7 @@ maxretry = 5
 findtime = 10m
 bantime = 1h
 EOF
-    run_privileged install -m 0644 -o root -g root "$ROOT/templates/fail2ban/filter.conf" "$filter_file"
+    run_privileged install -m 0644 -o root -g root "$ROOT/templates/base/fail2ban/filter.conf" "$filter_file"
     run_privileged install -m 0644 -o root -g root "$jail_temp" "$jail_file"
     trap - RETURN
     rm -f -- "$jail_temp"
@@ -70,6 +76,7 @@ EOF
     run_privileged fail2ban-client reload
 }
 
+# Виконує лише явно увімкнені системні інтеграції; за замовчуванням нічого не змінює.
 apply_host_integrations() {
     if [[ "$ENABLE_CRON" == true ]]; then install_cron_tasks; fi
     if [[ "$ENABLE_FAIL2BAN" == true ]]; then install_fail2ban_config; fi

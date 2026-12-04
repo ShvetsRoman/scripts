@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Перевіряємо діапазони адрес і згенеровану конфігурацію Docker Compose.
 
+# --- Перевірка мереж ---
+
+# Повертає 0, якщо рядок є коректним IPv4/CIDR, інакше 1.
+# Наприклад: 172.30.0.0/24 — коректно, 300.1.0.0/24 — ні.
 valid_cidr() {
     local cidr="$1" address prefix octet
     [[ "$cidr" == */* ]] || return 1
@@ -16,6 +20,8 @@ valid_cidr() {
     return 0
 }
 
+# Друкує першу та останню адресу підмережі у вигляді десяткових чисел.
+# Потрібно, щоб перевірити перетин двох мереж без зовнішніх утиліт.
 cidr_bounds() {
     local cidr="$1" ip prefix value=0 mask octet
     local -a octets=()
@@ -26,6 +32,8 @@ cidr_bounds() {
     printf '%s %s\n' "$((value & mask))" "$(( (value & mask) | (0xFFFFFFFF ^ mask) ))"
 }
 
+# Перевіряє формат обох підмереж і забороняє їх перетин.
+# Frontend і proxy — різні мережі: інакше Docker може обрати непередбачуваний маршрут.
 validate_networks() {
     valid_cidr "$FRONTEND_SUBNET" || die "Некоректний FRONTEND_SUBNET: $FRONTEND_SUBNET"
     valid_cidr "$PROXY_SUBNET" || die "Некоректний PROXY_SUBNET: $PROXY_SUBNET"
@@ -37,12 +45,15 @@ validate_networks() {
     fi
 }
 
+# Перевіряє Docker, DNS і наявність спільної proxy-мережі до створення файлів.
+# У режимі --no-start перевірки пропускаються: користувач хоче лише згенерувати стек.
 validate_docker_preflight() {
     if [[ "$NO_START" == false ]]; then
         command -v docker >/dev/null 2>&1 || die "Потрібно встановити Docker"
         docker compose version >/dev/null 2>&1 || die "Потрібен Docker Compose v2"
         docker info >/dev/null 2>&1 || die "Docker daemon недоступний поточному користувачу"
-        if [[ "$MODE" == internet && "$NO_TRAEFIK" == true && "$INIT_PROXY" != true ]]; then
+        # Сайт із --central-proxy не створює мережу сам: її має створити central proxy.
+        if [[ "$DEPLOY_VARIANT" == internet-central-proxy && "$INIT_PROXY" != true ]]; then
             docker network inspect "$PROXY_NETWORK" >/dev/null 2>&1 ||
                 die "Docker-мережу $PROXY_NETWORK не знайдено; спочатку створіть central proxy"
             local proxy_network_subnet
@@ -50,13 +61,17 @@ validate_docker_preflight() {
             [[ "$proxy_network_subnet" == "$PROXY_SUBNET" ]] ||
                 die "Підмережа central proxy ($proxy_network_subnet) не збігається з PROXY_SUBNET ($PROXY_SUBNET)"
         fi
-        if [[ "$MODE" == internet && "$INIT_PROXY" != true && "$NO_TRAEFIK" != true && "$ACME_STAGING" != true ]] &&
+        # Для власного Traefik перевіряємо DNS A-запис, інакше Let's Encrypt не видасть сертифікат.
+        # Staging і --force дозволяють працювати без публічного DNS під час тестів.
+        if [[ "$DEPLOY_VARIANT" == internet-own-traefik && "$INIT_PROXY" != true && "$ACME_STAGING" != true ]] &&
             ! getent ahostsv4 "$DOMAIN" >/dev/null 2>&1 && [[ "$FORCE" != true ]]; then
             die "Домен $DOMAIN не має доступного DNS A-запису; перевірте DNS або використайте --force"
         fi
     fi
 }
 
+# Перевіряє злиту Compose-конфігурацію до запуску контейнерів.
+# Для central proxy використовується окремий compose.proxy.yml і .env.proxy.
 validate_compose() {
     if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
         [[ "$NO_START" == true ]] && return 0
@@ -78,6 +93,7 @@ compose_up_wait() {
     fi
 }
 
+# Запускає центральний Traefik і чекає, доки healthcheck не підтвердить готовність.
 compose_up_wait_proxy() {
     local dir="$1"
     if ! (cd "$dir" && docker compose --env-file .env.proxy -f compose.proxy.yml up -d --wait --wait-timeout 180); then
@@ -85,6 +101,8 @@ compose_up_wait_proxy() {
     fi
 }
 
+# Виконує nginx -t у тимчасовому контейнері, не запускаючи весь стек.
+# У --no-start або без Docker перевірка неможлива, тому вона м’яко пропускається.
 check_nginx_config() {
     if [[ "$NO_START" == true ]]; then
         return 0

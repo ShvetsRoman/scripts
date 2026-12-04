@@ -1,0 +1,34 @@
+services:
+  # Єдиний Traefik обслуговує кілька Internet-сайтів.
+  traefik:
+    image: "${TRAEFIK_IMAGE}"
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    # Єдина точка входу для всіх сайтів; інші стеки не публікують ці порти.
+    ports: ["80:80", "443:443"]
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: "${TRAEFIK_MEMORY_LIMIT}"
+    pids_limit: "${PIDS_LIMIT}"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    command: ["--configFile=/etc/traefik/traefik.yml"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./config/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+      # Том із сертифікатами має зберігатися між перезапусками.
+      - ./letsencrypt:/letsencrypt
+    networks: [proxy]
+networks:
+  # Спільна мережа сайтів, які під'єднуються через --central-proxy.
+  proxy:
+    name: "${PROXY_NETWORK}"
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${PROXY_SUBNET}"

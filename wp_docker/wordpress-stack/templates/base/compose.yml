@@ -8,7 +8,6 @@ services:
     mem_limit: "${TRAEFIK_MEMORY_LIMIT}"
     pids_limit: "${PIDS_LIMIT}"
     command: ["--configFile=/etc/traefik/traefik.yml"]
-    ports: ["80:80", "443:443"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./config/traefik/traefik.yml:/etc/traefik/traefik.yml:ro
@@ -52,6 +51,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   # PHP-FPM працює без опублікованих портів і має доступ лише до backend.
+  # MariaDB і Redis також недоступні ззовні — це основна межа безпеки стека.
   wordpress:
     image: "${WORDPRESS_IMAGE}"
     restart: unless-stopped
@@ -67,6 +67,11 @@ services:
       WORDPRESS_DB_PASSWORD: "${MYSQL_PASSWORD}"
       WORDPRESS_REDIS_HOST: "${WORDPRESS_REDIS_HOST}"
       WORDPRESS_REDIS_PASSWORD: "${REDIS_PASSWORD}"
+      # Додаткові define для WordPress:
+      # - заборона редагування файлів із адмінки;
+      # - пам’ять і Redis;
+      # - примусовий HTTPS для Internet;
+      # - безпечний WP_HOME для LAN за доменом або localhost.
       WORDPRESS_CONFIG_EXTRA: |
         define('DISALLOW_FILE_EDIT', true);
         define('WP_MEMORY_LIMIT', '${PHP_MEMORY_LIMIT}');
@@ -111,6 +116,7 @@ services:
       options: {max-size: "10m", max-file: "3"}
 
   # WP-CLI залишається доступним для команди make wp та одноразового встановлення.
+  # Профіль tools не запускає контейнер постійно: він створюється на один виклик.
   wpcli:
     image: "${WPCLI_IMAGE}"
     profiles: [tools]
@@ -198,6 +204,7 @@ services:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
 
+# Мережі створюються для кожного сайта окремо, тому підмережі не перетинаються.
 networks:
   # Зовнішня мережа доступу до Nginx і Traefik.
   frontend:

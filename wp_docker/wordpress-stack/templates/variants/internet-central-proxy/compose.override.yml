@@ -1,0 +1,20 @@
+# Internet-варіант із центральним Traefik.
+# Сайт не займає 80/443 і не має власного Traefik:
+# Nginx підключається до зовнішньої мережі proxy, а маршрут задають лейбли.
+services:
+  nginx:
+    ports: []
+    networks: [frontend, backend, proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "${PROXY_NETWORK}"
+      traefik.http.routers.${PROJECT_NAME}.rule: "Host(`${DOMAIN}`)"
+      traefik.http.routers.${PROJECT_NAME}.entrypoints: websecure
+      traefik.http.routers.${PROJECT_NAME}.tls.certresolver: letsencrypt
+      traefik.http.routers.${PROJECT_NAME}.tls.domains[0].main: "${DOMAIN}"
+      traefik.http.services.${PROJECT_NAME}.loadbalancer.server.port: "80"
+networks:
+  # Мережу створює central proxy; сайт лише підключається до неї.
+  proxy:
+    external: true
+    name: "${PROXY_NETWORK}"

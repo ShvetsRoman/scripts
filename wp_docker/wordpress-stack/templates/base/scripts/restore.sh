@@ -17,6 +17,8 @@ set -a
 source .env
 set +a
 
+# Повний .tar.gz містить .env, database.sql і data/wordpress; .sql.gz — лише базу.
+# Перед перезаписом скрипт запитує підтвердження в інтерактивному режимі.
 if [[ "$backup_name" == *.tar.gz ]]; then
     [[ "$backup_name" =~ ^[A-Za-z0-9_.-]+-full-[0-9]{8}-[0-9]{6}-[0-9]{9}\.tar\.gz$ ]] ||
         { echo 'Некоректна назва повної резервної копії.' >&2; exit 2; }

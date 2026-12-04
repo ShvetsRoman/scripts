@@ -2,6 +2,8 @@
 # Розбираємо параметри командного рядка та показуємо довідку.
 # shellcheck disable=SC2034
 
+# Довідка згрупована за призначенням: спочатку обов’язкові, потім Internet,
+# загальні, сервісні та керування наявним сайтом.
 usage() {
     cat <<'EOF'
 Використання:
@@ -12,8 +14,8 @@ usage() {
   --site НАЗВА          Файл configs/sites/НАЗВА.conf
 
 Параметри Internet:
-  --domain ДОМЕН        Публічний домен (обов'язковий для Internet)
-  --email EMAIL         Email Let's Encrypt (обов'язковий для Internet)
+  --domain ДОМЕН        Перекрити PUBLIC_DOMAIN або LAN_DOMAIN для цього запуску
+  --email EMAIL         Перекрити ACME_EMAIL для Let's Encrypt
 
 Загальні параметри:
   --dir ШЛЯХ            Каталог встановлення (типово: ~/НАЗВА)
@@ -29,8 +31,8 @@ usage() {
   --enable-cron         Установити щоденний backup і ротацію логів (root)
   --enable-fail2ban     Установити захист SSH і входу WordPress (root)
   --manage-firewall     Відхилено: firewall налаштуйте окремо на хості
-  --init-proxy          Створити central Traefik (потрібні --site, --dir, --domain, --email)
-  --no-traefik          Приєднати Internet-сайт до вже наявного central proxy
+  --init-proxy          Створити центральний Traefik (потрібні --site, --dir, --email)
+  --central-proxy       Приєднати Internet-сайт до вже наявного центрального Traefik
   --no-start            Створити та перевірити конфігурацію без запуску сервісів
   --force               Дозволити змінити режим або домен наявного сайта
   -h, --help            Показати цю довідку
@@ -42,11 +44,13 @@ init_options() {
     MODE="" SITE="" DOMAIN="" DOMAIN_CLI="" EMAIL="" INSTALL_DIR=""
     PROJECT_NAME_OVERRIDE="" TITLE_OVERRIDE="" ADMIN_USER_OVERRIDE="" ADMIN_EMAIL_OVERRIDE=""
     NGINX_HOST_PORT_OVERRIDE="" FRONTEND_SUBNET_OVERRIDE="" WP_PASSWORD_OVERRIDE="" SSH_PORT_CLI=""
-    NO_START=false FORCE=false NO_TRAEFIK_CLI=false INIT_PROXY=false STAGING_CLI=false
+    NO_START=false FORCE=false CENTRAL_PROXY_CLI=false INIT_PROXY=false STAGING_CLI=false
     REDIS_CLI=false CRON_CLI=false FAIL2BAN_CLI=false FIREWALL_CLI=false
     PROJECT_DIR_EXPLICIT=false WP_PASSWORD_STDIN_REQUESTED=false PORT_PRESERVED=false
 }
 
+# Розбирає аргументи без getopt, щоб працювати на мінімальному Bash.
+# Значення зберігаються в змінні *_CLI/*_OVERRIDE; конфіг застосується пізніше.
 parse_args() {
     while (($#)); do
         case "$1" in
@@ -78,7 +82,7 @@ parse_args() {
             --enable-cron) CRON_CLI=true; shift ;;
             --enable-fail2ban) FAIL2BAN_CLI=true; shift ;;
             --manage-firewall) FIREWALL_CLI=true; shift ;;
-            --no-traefik) NO_TRAEFIK_CLI=true; shift ;;
+            --central-proxy) CENTRAL_PROXY_CLI=true; shift ;;
             --init-proxy) INIT_PROXY=true; shift ;;
             --no-start) NO_START=true; shift ;;
             --force) FORCE=true; shift ;;
@@ -86,6 +90,7 @@ parse_args() {
             *) die "Невідомий параметр: $1" ;;
         esac
     done
+    # Пароль читаємо після розбору, щоб --wp-password-stdin міг стояти будь-де.
     if [[ "$WP_PASSWORD_STDIN_REQUESTED" == true ]]; then
         IFS= read -r WP_PASSWORD_OVERRIDE || die "Не вдалося прочитати пароль зі стандартного вводу"
     fi

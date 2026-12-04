@@ -1,18 +1,37 @@
 #!/usr/bin/env bash
-# Перевіряємо синтаксис, конфігураційні рівні та безпечну генерацію без старту контейнерів.
+# Перевіряємо синтаксис, самодостатні конфіги та безпечну генерацію без старту контейнерів.
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 INSTALLER="$ROOT/wordpress-stack.sh"
 TEMP_HOME="$(mktemp -d)"
-trap 'rm -rf -- "$TEMP_HOME"' EXIT
+HSTS_SITE="hsts-test-$$"
+HSTS_CONF="$ROOT/configs/sites/${HSTS_SITE}.conf"
+cleanup() { rm -rf -- "$TEMP_HOME"; rm -f -- "$HSTS_CONF"; }
+trap cleanup EXIT
 
 # Bash має розбирати entrypoint, модулі та runtime-скрипти без синтаксичних помилок.
-for script in "$INSTALLER" "$ROOT"/lib/*.sh "$ROOT"/templates/scripts/*.sh; do bash -n "$script"; done
+for script in "$INSTALLER" "$ROOT"/lib/*.sh "$ROOT"/templates/base/scripts/*.sh; do bash -n "$script"; done
 
 # Модулі можна підключити як бібліотеки без створення файлів чи запуску команд.
 for module in "$ROOT"/lib/*.sh; do
     bash -Eeuo pipefail -c 'source "$1"' _ "$module"
 done
+
+# Кожен конфіг сайту містить повний набір ключів і не покладається на defaults.
+bash -Eeuo pipefail -c '
+    source "$1/lib/common.sh"
+    source "$1/lib/security.sh"
+    for config in "$1"/configs/sites/*.conf; do
+        for key in "${REQUIRED_CONFIG_KEYS[@]}"; do
+            grep -q "^${key}=" "$config" || {
+                echo "ПОМИЛКА: $key відсутній у $config" >&2
+                exit 1
+            }
+        done
+    done
+    [[ ! -e "$1/configs/defaults" ]]
+    [[ ! -e "$1/configs/profiles" ]]
+' _ "$ROOT"
 
 # Перевіряємо охоплення CIDR-країв, перетини й відхилення некоректних IPv4 адрес.
 bash -Eeuo pipefail -c '
@@ -31,6 +50,10 @@ bash -Eeuo pipefail -c '
 help_output="$(bash "$INSTALLER" --help)"
 grep -q -- '--mode lan|internet' <<< "$help_output"
 grep -q -- '--site НАЗВА' <<< "$help_output"
+grep -q -- '--central-proxy' <<< "$help_output"
+if grep -q -- '--no-traefik' <<< "$help_output"; then
+    echo "ПОМИЛКА: застарілий --no-traefik залишився в help" >&2; exit 1
+fi
 if bash "$INSTALLER" --site templates --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: запуск без --mode прийнято' >&2; exit 1
 fi
@@ -43,15 +66,14 @@ fi
 if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --manage-firewall --no-start >/dev/null 2>&1; then
     echo 'ПОМИЛКА: небезпечне автоматичне керування firewall прийнято' >&2; exit 1
 fi
+if bash "$INSTALLER" --mode lan --site templates --central-proxy --no-start >/dev/null 2>&1; then
+    echo 'ПОМИЛКА: --central-proxy прийнято в LAN-режимі' >&2; exit 1
+fi
+if bash "$INSTALLER" --mode internet --site templates --no-traefik --no-start >/dev/null 2>&1; then
+    echo 'ПОМИЛКА: видалений --no-traefik усе ще приймається' >&2; exit 1
+fi
 
-# Спільні типові значення мають лишатися в defaults.conf, а не лише в шаблоні сайту.
-for key in MYSQL_IMAGE NGINX_IMAGE WORDPRESS_IMAGE BACKUP_RETENTION_DAYS FRONTEND_SUBNET; do
-    grep -q "^${key}=" "$ROOT/configs/defaults/defaults.conf" || {
-        echo "ПОМИЛКА: $key відсутній у configs/defaults/defaults.conf" >&2; exit 1;
-    }
-done
-
-# Основні сценарії використовують configs/sites/templates.conf, тож перевіряють і сам шаблон.
+# Основний LAN-сценарій використовує configs/sites/templates.conf.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start >/dev/null
 SITE_DIR="$TEMP_HOME/templates"
 [[ -f "$SITE_DIR/.env" && "$(stat -c '%a' "$SITE_DIR/.env")" == 600 ]]
@@ -59,20 +81,28 @@ SITE_DIR="$TEMP_HOME/templates"
 [[ -f "$SITE_DIR/scripts/restore.sh" && -f "$SITE_DIR/scripts/healthcheck.sh" ]]
 [[ -f "$SITE_DIR/scripts/wp-install.sh" ]]
 grep -q '^MYSQL_IMAGE=mariadb:11.4$' "$SITE_DIR/.env"
+grep -q '^DEPLOY_MODE=lan$' "$SITE_DIR/.env"
+grep -q '^DEPLOY_VARIANT=lan$' "$SITE_DIR/.env"
+grep -q '^SITE_DOMAIN=wp.home.arpa$' "$SITE_DIR/.env"
+grep -q '^SITE_URL=http://wp.home.arpa$' "$SITE_DIR/.env"
+grep -q '^SECURE_COOKIE=0$' "$SITE_DIR/.env"
+grep -q '^ACME_EMAIL=$' "$SITE_DIR/.env"
+grep -q '^NGINX_HOST_PORT=80$' "$SITE_DIR/.env"
+grep -q '^WORDPRESS_DB_HOST=db$' "$SITE_DIR/.env"
+grep -q 'limit_req_zone' "$SITE_DIR/config/nginx/default.conf"
+if grep -q '^real_ip_header ' "$SITE_DIR/config/nginx/real-ip.conf"; then
+    echo 'ПОМИЛКА: LAN конфіг довіряє forwarded-заголовкам без проксі' >&2; exit 1
+fi
+if grep -q 'Strict-Transport-Security' "$SITE_DIR/config/nginx/security-headers.conf"; then
+    echo 'ПОМИЛКА: LAN конфіг містить HSTS' >&2; exit 1
+fi
+grep -q '^COMPOSE_PROFILES=$' "$SITE_DIR/.env"
 # Підготовка до БД має використовувати PHP-драйвер mysqli, а не консольний клієнт WP-CLI.
 grep -q 'mysqli_connect' "$SITE_DIR/scripts/wp-install.sh"
 if grep -q 'wp db check' "$SITE_DIR/scripts/wp-install.sh"; then
     echo 'ПОМИЛКА: підготовка БД має використовувати mysqli, а не консольний клієнт WP-CLI' >&2
     exit 1
 fi
-grep -q '^NGINX_HOST_PORT=80$' "$SITE_DIR/.env"
-grep -q '^DEPLOY_MODE=lan$' "$SITE_DIR/.env"
-grep -q '^WORDPRESS_DB_HOST=db$' "$SITE_DIR/.env"
-grep -q 'limit_req_zone' "$SITE_DIR/config/nginx/default.conf"
-if grep -q '^real_ip_header ' "$SITE_DIR/config/nginx/real-ip.conf"; then
-    echo 'ПОМИЛКА: LAN конфіг довіряє forwarded-заголовкам без проксі' >&2; exit 1
-fi
-[[ "$(grep -c '^COMPOSE_PROFILES=' "$SITE_DIR/.env")" == 1 ]]
 
 # Назва WordPress з пробілами/спецсимволами має лишатися одним env-значенням.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --title 'Домашній сайт: тест $1 "реліз"' \
@@ -120,7 +150,7 @@ HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --no-start >/dev
 # Перемикання LAN/Internet не допускається без --force.
 if HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates --domain site.example.com \
     --email admin@example.com --no-start --dir "$SITE_DIR" >/dev/null 2>&1; then
-    echo 'ПОМИЛКА: зміну режиму без --force прийнято' >&2; exit 1
+    echo 'ПОМИЛКА: зміну варіанта без --force прийнято' >&2; exit 1
 fi
 
 # Redis додається лише за явним прапорцем і зберігає пароль після повторного запуску.
@@ -142,18 +172,34 @@ if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site templates --nginx-port 
     echo 'ПОМИЛКА: некоректний NGINX_HOST_PORT прийнято' >&2; exit 1
 fi
 
-# Перевіряємо Internet, ACME staging та власні Traefik labels.
+# HSTS дозволений лише в Internet-режимі. Перевіряємо і відмову для LAN, і генерацію.
+cp "$ROOT/configs/sites/templates.conf" "$HSTS_CONF"
+sed -i 's/^ENABLE_HSTS=.*/ENABLE_HSTS=true/' "$HSTS_CONF"
+if HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "$TEMP_HOME/hsts-lan" >/dev/null 2>&1; then
+    echo 'ПОМИЛКА: HSTS прийнято в LAN-режимі' >&2; exit 1
+fi
+
+# Перевіряємо Internet, ACME staging, HSTS та власні Traefik labels.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
     --domain example.com --email admin@example.com --staging --no-start --dir "$TEMP_HOME/internet-site" >/dev/null
 INTERNET_DIR="$TEMP_HOME/internet-site"
+grep -q '^DEPLOY_VARIANT=internet-own-traefik$' "$INTERNET_DIR/.env"
 grep -q '^ACME_STAGING=true$' "$INTERNET_DIR/.env"
-# Локальний Traefik отримує staging endpoint як аргумент у Compose override.
+grep -q '^SECURE_COOKIE=1$' "$INTERNET_DIR/.env"
 grep -q 'acme-staging-v02.api.letsencrypt.org' "$INTERNET_DIR/compose.override.yml"
-grep -q 'Strict-Transport-Security' "$INTERNET_DIR/config/nginx/security-headers.conf"
+grep -q 'providers.docker.network=.*_frontend' "$INTERNET_DIR/compose.override.yml"
+[[ -f "$INTERNET_DIR/config/traefik/traefik.yml" ]]
+if grep -q 'Strict-Transport-Security' "$INTERNET_DIR/config/nginx/security-headers.conf"; then
+    echo 'ПОМИЛКА: HSTS увімкнено без ENABLE_HSTS=true' >&2; exit 1
+fi
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site "$HSTS_SITE" \
+    --domain hsts.example.com --email admin@example.com --no-start --dir "$TEMP_HOME/hsts-internet" >/dev/null
+grep -q 'Strict-Transport-Security' "$TEMP_HOME/hsts-internet/config/nginx/security-headers.conf"
+grep -q '^ENABLE_HSTS=true$' "$TEMP_HOME/hsts-internet/.env"
 
 # Створення central proxy формує лише proxy-файли та залишає ACME storage доступним.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
-    --domain proxy.example.com --email admin@example.com --init-proxy --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
+    --email admin@example.com --init-proxy --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
 PROXY_DIR="$TEMP_HOME/wp-proxy"
 [[ -f "$PROXY_DIR/compose.proxy.yml" && -f "$PROXY_DIR/config/traefik/traefik.yml" ]]
 [[ -f "$PROXY_DIR/Makefile" && -f "$PROXY_DIR/README.md" ]]
@@ -164,7 +210,7 @@ grep -q '^up:' "$PROXY_DIR/Makefile"
 
 # Перевіряємо staging-конфіг центрального proxy та не перезапускаємо його в --no-start.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
-    --domain proxy-staging.example.com --email admin@example.com --init-proxy --staging --force --no-start --dir "$TEMP_HOME/wp-proxy-staging" >/dev/null
+    --email admin@example.com --init-proxy --staging --force --no-start --dir "$TEMP_HOME/wp-proxy-staging" >/dev/null
 PROXY_STAGING_DIR="$TEMP_HOME/wp-proxy-staging"
 grep -q 'acme-staging-v02.api.letsencrypt.org' "$PROXY_STAGING_DIR/config/traefik/traefik.yml"
 if grep -q 'acme-staging-v02.api.letsencrypt.org' "$PROXY_DIR/config/traefik/traefik.yml"; then
@@ -174,14 +220,16 @@ fi
 # Перевіряємо, що central proxy можна оновити без видалення чинних ACME-даних.
 printf 'acme-test-data\n' > "$PROXY_DIR/letsencrypt/acme.json"
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
-    --domain proxy.example.com --email admin@example.com --init-proxy --force --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
+    --email admin@example.com --init-proxy --force --no-start --dir "$TEMP_HOME/wp-proxy" >/dev/null
 grep -q 'acme-test-data' "$PROXY_DIR/letsencrypt/acme.json"
 
 # Перевіряємо підключення сайта до central proxy без власних опублікованих портів.
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode internet --site templates \
-    --domain app.example.com --email admin@example.com --no-traefik --no-start --dir "$TEMP_HOME/attached-site" >/dev/null
+    --domain app.example.com --email admin@example.com --central-proxy --no-start --dir "$TEMP_HOME/attached-site" >/dev/null
 ATTACHED_DIR="$TEMP_HOME/attached-site"
+grep -q '^DEPLOY_VARIANT=internet-central-proxy$' "$ATTACHED_DIR/.env"
 grep -q 'external: true' "$ATTACHED_DIR/compose.override.yml"
+grep -q 'ports: \[\]' "$ATTACHED_DIR/compose.override.yml"
 attached_project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$ATTACHED_DIR/.env")"
 grep -q "traefik.http.routers.${attached_project}.rule" "$ATTACHED_DIR/compose.override.yml"
 attached_frontend_subnet="$(sed -n 's/^FRONTEND_SUBNET=//p' "$ATTACHED_DIR/.env")"
@@ -189,8 +237,10 @@ attached_proxy_subnet="$(sed -n 's/^PROXY_SUBNET=//p' "$ATTACHED_DIR/.env")"
 grep -q "set_real_ip_from ${attached_frontend_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q "set_real_ip_from ${attached_proxy_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q 'log_format wordpress' "$ATTACHED_DIR/config/nginx/default.conf"
+[[ ! -f "$ATTACHED_DIR/config/traefik/traefik.yml" ]]
+
 # Фільтр Fail2ban має шукати саме 429 від rate-limit у форматі журналу Nginx.
-FAIL2BAN_FILTER="$ROOT/templates/fail2ban/filter.conf"
+FAIL2BAN_FILTER="$ROOT/templates/base/fail2ban/filter.conf"
 [[ -f "$FAIL2BAN_FILTER" ]]
 grep -q '^failregex = .*"POST /wp-login' "$FAIL2BAN_FILTER"
 grep -q ' 429 ' "$FAIL2BAN_FILTER"
@@ -217,4 +267,4 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
     (cd "$ATTACHED_DIR" && docker compose config --quiet)
 fi
 
-printf 'УСПІХ: shell, LAN/Internet, Redis, secrets, central proxy та Compose validation\n'
+printf 'УСПІХ: shell, самодостатні конфіги, LAN/Internet, central proxy та Compose validation\n'
