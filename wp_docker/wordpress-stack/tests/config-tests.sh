@@ -113,6 +113,13 @@ INSTALL_FROM_CONF="$TEMP_HOME/from-conf"
 HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "$TEMP_HOME/from-cli" >/dev/null
 INSTALL_FROM_CLI="$TEMP_HOME/from-cli"
 [[ -f "$INSTALL_FROM_CLI/.env" ]]
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "\$HOME/from-var" >/dev/null
+[[ -f "$TEMP_HOME/from-var/.env" ]]
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start --dir "\${HOME}/from-brace" >/dev/null
+[[ -f "$TEMP_HOME/from-brace/.env" ]]
+sed -i "s|^INSTALL_DIR=.*|INSTALL_DIR=~/from-tilde|" "$HSTS_CONF"
+HOME="$TEMP_HOME" bash "$INSTALLER" --mode lan --site "$HSTS_SITE" --no-start >/dev/null
+[[ -f "$TEMP_HOME/from-tilde/.env" ]]
 rm -f "$HSTS_CONF"
 
 # Назва WordPress з пробілами/спецсимволами має лишатися одним env-значенням.
