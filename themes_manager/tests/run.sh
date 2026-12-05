@@ -97,7 +97,7 @@ for tpl in $(find "$ROOT/templates" -type f | sort); do
 done
 
 # --- 4. doctor запускається ----------------------------------
-if "$ROOT/theme" doctor >/dev/null 2>&1; then
+if "$ROOT/theme.sh" doctor >/dev/null 2>&1; then
     ok "doctor завершився успішно"
 else
     bad "doctor завершився з помилкою"
@@ -151,7 +151,7 @@ kitty_hash() { sha256sum "$XDG_CONFIG_HOME/kitty/kitty.conf" | awk '{print $1}';
 KITTY_ORIG_HASH="$(kitty_hash)"
 
 # --- 5. Повний apply -----------------------------------------
-if "$ROOT/theme" apply nord --no-reload >"$TMP/apply.log" 2>&1; then
+if "$ROOT/theme.sh" apply nord --no-reload >"$TMP/apply.log" 2>&1; then
     ok "apply nord завершився успішно"
 else
     bad "apply nord завершився з помилкою"
@@ -243,7 +243,7 @@ fi
 
 # --- 14. Повторний apply не змінює файли ---------------------
 hash1="$(kitty_hash)"
-if "$ROOT/theme" apply nord --no-reload >/dev/null 2>&1 &&
+if "$ROOT/theme.sh" apply nord --no-reload >/dev/null 2>&1 &&
     [ "$hash1" = "$(kitty_hash)" ]; then
     ok "повторний apply ідемпотентний"
 else
@@ -259,7 +259,7 @@ else
 fi
 
 # --- 16. restore відновлює файл побайтово --------------------
-if "$ROOT/theme" restore --backup "${first_backup##*/}" >/dev/null 2>&1 &&
+if "$ROOT/theme.sh" restore --backup "${first_backup##*/}" >/dev/null 2>&1 &&
     [ "$(kitty_hash)" = "$KITTY_ORIG_HASH" ]; then
     ok "restore відновив kitty.conf побайтово"
 else
@@ -268,13 +268,13 @@ fi
 
 # --- 17. restore --dry-run нічого не змінює ------------------
 printf 'SENTINEL\n' >"$XDG_CONFIG_HOME/kitty/kitty.conf"
-"$ROOT/theme" restore --dry-run --backup "${first_backup##*/}" >/dev/null 2>&1
+"$ROOT/theme.sh" restore --dry-run --backup "${first_backup##*/}" >/dev/null 2>&1
 if grep -qF 'SENTINEL' "$XDG_CONFIG_HOME/kitty/kitty.conf"; then
     ok "restore --dry-run не змінює файли"
 else
     bad "restore --dry-run змінив файл"
 fi
-"$ROOT/theme" restore --backup "${first_backup##*/}" >/dev/null 2>&1
+"$ROOT/theme.sh" restore --backup "${first_backup##*/}" >/dev/null 2>&1
 if [ "$(kitty_hash)" = "$KITTY_ORIG_HASH" ]; then
     ok "повторний restore працює"
 else
@@ -287,14 +287,14 @@ if env -u EZA_CONFIG_DIR \
     HOME="$TMP/emptyhome" XDG_CONFIG_HOME="$TMP/emptyhome/.config" \
     XDG_DATA_HOME="$TMP/emptyhome/.local/share" \
     TM_CURRENT_FILE="$TMP/empty.current" TM_BACKUP_ROOT="$TMP/empty-backups" \
-    "$ROOT/theme" apply nord --only eza --no-reload 2>&1 | grep -q 'SKIP'; then
+    "$ROOT/theme.sh" apply nord --only eza --no-reload 2>&1 | grep -q 'SKIP'; then
     ok "відсутній додаток пропущено"
 else
     bad "відсутній додаток не пропущено"
 fi
 
 # --- 20. --only не змінює .current ---------------------------
-"$ROOT/theme" apply mcmojave-dark --only eza --no-reload >/dev/null 2>&1
+"$ROOT/theme.sh" apply mcmojave-dark --only eza --no-reload >/dev/null 2>&1
 if [ "$(cat -- "$TM_CURRENT_FILE" 2>/dev/null)" = "nord" ]; then
     ok "--only не перезаписує .current"
 else
@@ -303,21 +303,21 @@ fi
 
 # --- 21. restore без бекапів повертає помилку ----------------
 mkdir -p "$TMP/empty-backups"
-if TM_BACKUP_ROOT="$TMP/empty-backups" "$ROOT/theme" restore >/dev/null 2>&1; then
+if TM_BACKUP_ROOT="$TMP/empty-backups" "$ROOT/theme.sh" restore >/dev/null 2>&1; then
     bad "restore без бекапів повернув 0"
 else
     ok "restore без бекапів повертає помилку"
 fi
 
 # --- 22. Некоректний --backup відхиляється -------------------
-if "$ROOT/theme" restore --backup '../../etc' >/dev/null 2>&1; then
+if "$ROOT/theme.sh" restore --backup '../../etc' >/dev/null 2>&1; then
     bad "restore прийняв шлях поза бекапами"
 else
     ok "restore відхиляє некоректний --backup"
 fi
 
 # --- 23. Некоректний slug палітри ----------------------------
-if "$ROOT/theme" apply '../nord' >/dev/null 2>&1; then
+if "$ROOT/theme.sh" apply '../nord' >/dev/null 2>&1; then
     bad "apply прийняв некоректний slug"
 else
     ok "apply відхиляє некоректний slug"
@@ -326,13 +326,13 @@ fi
 # --- 24. theme new у тимчасовому каталозі --------------------
 mkdir -p "$TMP/palettes"
 cp -- "$ROOT/palettes/nord.conf" "$TMP/palettes/nord.conf"
-if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme" new mytheme --from nord >/dev/null 2>&1 &&
+if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme.sh" new mytheme --from nord >/dev/null 2>&1 &&
     grep -qF 'THEME_SLUG="mytheme"' "$TMP/palettes/mytheme.conf"; then
     ok "theme new створює похідну палітру"
 else
     bad "theme new не створив палітру"
 fi
-if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme" new '../evil' --from nord >/dev/null 2>&1; then
+if TM_PALETTE_DIR="$TMP/palettes" "$ROOT/theme.sh" new '../evil' --from nord >/dev/null 2>&1; then
     bad "theme new прийняв некоректну назву"
 else
     ok "theme new відхиляє некоректну назву"
@@ -344,7 +344,7 @@ mkdir -p "$RO"
 chmod 0555 "$RO"
 printf 'DO-NOT-TOUCH\n' >"$XDG_CONFIG_HOME/kitty/kitty.conf"
 sentinel_hash="$(kitty_hash)"
-if TM_BACKUP_ROOT="$RO" "$ROOT/theme" apply nord --only kitty --no-reload >/dev/null 2>&1; then
+if TM_BACKUP_ROOT="$RO" "$ROOT/theme.sh" apply nord --only kitty --no-reload >/dev/null 2>&1; then
     bad "apply без бекапу повернув 0"
 else
     ok "apply без бекапу повертає помилку"
@@ -362,7 +362,7 @@ put "$XDG_CONFIG_HOME/kitty/kitty.conf" 'font_size 12
 include themes/stale.conf
 tail-line'
 before_hash="$(kitty_hash)"
-if "$ROOT/theme" apply nord --only kitty --no-reload >/dev/null 2>&1; then
+if "$ROOT/theme.sh" apply nord --only kitty --no-reload >/dev/null 2>&1; then
     bad "apply прийняв незакритий маркер"
 else
     ok "apply відмовляється від незакритого маркера"

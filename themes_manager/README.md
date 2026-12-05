@@ -21,22 +21,22 @@
 ## Швидкий старт
 
 ```bash
-./theme doctor                    # перевірити додатки, конфіги та палітри
-./theme list                      # показати доступні палітри
-./theme current                   # показати активну тему
-./theme apply nord                # застосувати тему до всіх наявних додатків
-./theme apply nord --only kitty,ghostty,eza --no-reload
-./theme apply nord --dry-run      # показати diff, нічого не записувати
-./theme restore                   # відкотити останній бекап
-./theme restore --backup 2026-12-01_12-30-00
-./theme new mytheme --from nord   # створити похідну палітру
+./theme.sh doctor                 # перевірити додатки, конфіги та палітри
+./theme.sh list                   # показати доступні палітри
+./theme.sh current                # показати активну тему
+./theme.sh apply nord             # застосувати тему до всіх наявних додатків
+./theme.sh apply nord --only kitty,ghostty,eza --no-reload
+./theme.sh apply nord --dry-run   # показати diff, нічого не записувати
+./theme.sh restore                # відкотити останній бекап
+./theme.sh restore --backup 2026-12-01_12-30-00
+./theme.sh new mytheme --from nord # створити похідну палітру
 ```
 
 ## Структура проєкту
 
 ```
 themes_manager/
-├── theme                 # CLI (єдина точка входу)
+├── theme.sh              # CLI (єдина точка входу)
 ├── lib/
 │   ├── common.sh         # логування, атомарний запис, бекапи, marker-блоки
 │   ├── palette.sh        # завантаження, валідація та рендер палітр
@@ -52,17 +52,17 @@ themes_manager/
 
 ## Команди
 
-### `theme list`
+### `theme.sh list`
 
 Показує всі палітри з `palettes/*.conf`. Активна тема позначена `*`.
 
-### `theme current`
+### `theme.sh current`
 
 Показує вміст `.current` — тему, яку було застосовано останньою повною
 командою `apply`. Файл оновлюється лише тоді, коли `apply` виконано без
 `--only` і без помилок.
 
-### `theme doctor`
+### `theme.sh doctor`
 
 Діагностика:
 
@@ -70,7 +70,7 @@ themes_manager/
 - стан кожного додатка (`OK`, `WARN`, `SKIP`);
 - валідність кожної палітри (`OK` / `FAIL`).
 
-### `theme apply <тема> [параметри]`
+### `theme.sh apply <тема> [параметри]`
 
 Застосовує палітру до всіх наявних додатків або до вибраних через `--only`.
 
@@ -92,7 +92,7 @@ themes_manager/
 Код виходу: `0` — успіх, `1` — помилка застосування, `2` — помилка
 використання (невідома команда, параметр або додаток).
 
-### `theme restore [--backup <timestamp>] [--dry-run]`
+### `theme.sh restore [--backup <timestamp>] [--dry-run]`
 
 Відновлює файли з бекапу:
 
@@ -104,11 +104,11 @@ themes_manager/
 Файли, створені під час `apply`, видаляються (`C` у маніфесті).
 Активна тема в `.current` під час `restore` **не змінюється**.
 
-### `theme new <назва> --from <базова>`
+### `theme.sh new <назва> --from <базова>`
 
 Створює `palettes/<назва>.conf` як копію базової палітри, підставляє
 `THEME_SLUG` і `THEME_LABEL`. Назва має бути slug: `a-z`, `0-9`, `-`.
-Після редагування кольорів виконайте `./theme apply <назва>`.
+Після редагування кольорів виконайте `./theme.sh apply <назва>`.
 
 ## Палітри
 
@@ -304,13 +304,13 @@ bash tests/run.sh
 5. Реалізуйте `tm_apply_<app>` в одному з файлів `adapters/`.
 6. Додайте перевірку в `tests/run.sh`.
 
-Адаптери підключаються автоматично: `theme` виконує `source` для всіх
+Адаптери підключаються автоматично: `theme.sh` виконує `source` для всіх
 файлів `adapters/*.sh`.
 
 ## Діагностика
 
-- `./theme doctor` — стан додатків і палітр.
-- `./theme apply <тема> --dry-run` — побачити зміни без запису.
-- `./theme restore --dry-run` — побачити, що буде відновлено.
+- `./theme.sh doctor` — стан додатків і палітр.
+- `./theme.sh apply <тема> --dry-run` — побачити зміни без запису.
+- `./theme.sh restore --dry-run` — побачити, що буде відновлено.
 - Бекапи зберігаються в `backups/`; видаляйте їх вручну лише після
   перевірки, що відкат більше не потрібен.

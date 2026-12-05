@@ -34,13 +34,13 @@ TM_RELOAD=1    # 0 — не перезавантажувати додатки п
 usage() {
     cat <<'EOF'
 Використання:
-  theme list
-  theme current
-  theme doctor
-  theme apply <тема> [--only a,b] [--dry-run] [--no-reload] [--force]
-  theme restore [--backup <timestamp>] [--dry-run]
-  theme new <назва> --from <базова>
-  theme help
+  theme.sh list
+  theme.sh current
+  theme.sh doctor
+  theme.sh apply <тема> [--only a,b] [--dry-run] [--no-reload] [--force]
+  theme.sh restore [--backup <timestamp>] [--dry-run]
+  theme.sh new <назва> --from <базова>
+  theme.sh help
 
 Команди:
   list      показати доступні палітри
