@@ -3,6 +3,12 @@
 set -Eeuo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 INSTALLER="$ROOT/wordpress-stack.sh"
+
+# Читає значення .env без лапок і екранування, як це робить інсталятор.
+env_value() {
+    bash -Eeuo pipefail -c 'source "$1/lib/common.sh"; read_env_value "$2" "$3"' _ "$ROOT" "$1" "$2"
+}
+
 TEMP_HOME="$(mktemp -d)"
 HSTS_SITE="hsts-test-$$"
 HSTS_CONF="$ROOT/configs/sites/${HSTS_SITE}.conf"
@@ -86,7 +92,7 @@ grep -q '^DEPLOY_VARIANT=lan$' "$SITE_DIR/.env"
 grep -q '^SITE_DOMAIN=wp.home.arpa$' "$SITE_DIR/.env"
 grep -q '^SITE_URL=http://wp.home.arpa$' "$SITE_DIR/.env"
 grep -q '^SECURE_COOKIE=0$' "$SITE_DIR/.env"
-grep -q '^ACME_EMAIL=$' "$SITE_DIR/.env"
+grep -q '^ACME_EMAIL=""$' "$SITE_DIR/.env"
 grep -q '^NGINX_HOST_PORT=80$' "$SITE_DIR/.env"
 grep -q '^WORDPRESS_DB_HOST=db$' "$SITE_DIR/.env"
 grep -q 'limit_req_zone' "$SITE_DIR/config/nginx/default.conf"
@@ -254,10 +260,10 @@ ATTACHED_DIR="$TEMP_HOME/attached-site"
 grep -q '^DEPLOY_VARIANT=internet-central-proxy$' "$ATTACHED_DIR/.env"
 grep -q 'external: true' "$ATTACHED_DIR/compose.override.yml"
 grep -q 'ports: \[\]' "$ATTACHED_DIR/compose.override.yml"
-attached_project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$ATTACHED_DIR/.env")"
+attached_project="$(env_value "$ATTACHED_DIR/.env" COMPOSE_PROJECT_NAME)"
 grep -q "traefik.http.routers.${attached_project}.rule" "$ATTACHED_DIR/compose.override.yml"
-attached_frontend_subnet="$(sed -n 's/^FRONTEND_SUBNET=//p' "$ATTACHED_DIR/.env")"
-attached_proxy_subnet="$(sed -n 's/^PROXY_SUBNET=//p' "$ATTACHED_DIR/.env")"
+attached_frontend_subnet="$(env_value "$ATTACHED_DIR/.env" FRONTEND_SUBNET)"
+attached_proxy_subnet="$(env_value "$ATTACHED_DIR/.env" PROXY_SUBNET)"
 grep -q "set_real_ip_from ${attached_frontend_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q "set_real_ip_from ${attached_proxy_subnet};" "$ATTACHED_DIR/config/nginx/real-ip.conf"
 grep -q 'log_format wordpress' "$ATTACHED_DIR/config/nginx/default.conf"
