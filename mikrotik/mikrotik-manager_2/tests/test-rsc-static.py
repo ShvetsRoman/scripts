@@ -80,6 +80,28 @@ for path in profiles:
     if "available-from=$netLan,$wgNet" in code:
         raise SystemExit(f"FAIL [{profile}]: безумовний wgNet у available-from")
 
+    # Fail-safe порядок: FIREWALL мусить стояти до WAN-клієнта, інакше збій
+    # у пізнішому розділі лишає роутер відкритим.
+    fw = re.search(r"^#\s*\d+[а-я]?\.\s*FIREWALL", source, re.M)
+    if fw is None:
+        raise SystemExit(f"FAIL [{profile}]: відсутній розділ FIREWALL")
+    wan = source.find("/ip dhcp-client")
+    if wan != -1 and wan < fw.start():
+        raise SystemExit(f"FAIL [{profile}]: WAN DHCP стоїть до FIREWALL")
+
+    # Trunk і mDNS — спільні для обох профілів.
+    for required in (
+        ":global trunkPort",
+        ":global rosVersion",
+        ":global enableMdns",
+        "frame-types=admit-only-vlan-tagged",
+        "tagged=$taggedIfaces",
+        "mdns-repeat-ifaces",
+        "dst-port=5353",
+    ):
+        if required not in source:
+            raise SystemExit(f"FAIL [{profile}]: відсутній обов'язковий фрагмент: {required}")
+
     if profile == "hap-ac":
         for obsolete in HAP_AC_OBSOLETE:
             if obsolete in source:
@@ -95,5 +117,13 @@ for path in profiles:
         for mode in ('"ip"', '"mikrotik-ddns"', '"disabled"'):
             if mode not in source:
                 raise SystemExit(f"FAIL [hap-ac]: відсутній режим WireGuard {mode}")
+        # WPS вимикається параметром wpsMode, а не жорстко зашитим рядком.
+        for required in (":global wpsMode", "wps-mode=$wpsMode"):
+            if required not in source:
+                raise SystemExit(f"FAIL [hap-ac]: відсутній фрагмент WPS: {required}")
+        if "default-forwarding=no" not in source:
+            raise SystemExit("FAIL [hap-ac]: немає ізоляції Guest/IoT (default-forwarding=no)")
+        if "wlan2-guest" not in source or "wlan2-iot" not in source:
+            raise SystemExit("FAIL [hap-ac]: немає Guest/IoT на 5 ГГц")
 
 print(f"PASS: структура RSC, змінні, плейсхолдери для {len(profiles)} профілів")

@@ -29,6 +29,10 @@ mikrotik-hap-ac-release/
 7. Доступ SSH/Winbox через WireGuard-тунель керують `enableWgSsh` та `enableWgWinbox` (за замовчуванням увімкнені; при `wgEndpointMode "disabled"` ігноруються).
 8. Для WAN-адміністрування залишайте обидва перемикачі вимкненими, якщо воно не потрібне. Якщо вмикаєте — задайте `wanAdminAddresses` довіреними IP/CIDR.
 9. Для парольної SSH-автентифікації задайте `routerPassword`. Альтернатива — SSH-ключ через `--key`.
+10. `rosVersion` (типово `"7.20"`) — цільова версія RouterOS. Від неї залежить застосування `available-from` (7.20+) і mDNS-повторювача (7.16+); для старших версій використовується застарілий псевдонім `address`. Невідповідність фактичної версії лише попереджає в лог, імпорт не зупиняє.
+11. `trunkPort` (типово `"ether5"`) — порт, що несе теговані VLAN 10/20/30. Порожній рядок `""` вимикає trunk; порт тоді треба використовувати як звичайний LAN або залишити вільним.
+12. `enableMdns` (типово `true`) — повторювач mDNS між LAN та IoT.
+13. `wpsMode` (типово `"disabled"`) — значення `wps-mode` для legacy-драйвера. Для іншої версії RouterOS можна задати інше значення (`push-button`, `virtual-push-button`, `push-button-virtual-only`, `push-button-5s`), не редагуючи логіку.
 
 ## Wi-Fi
 
@@ -36,10 +40,32 @@ mikrotik-hap-ac-release/
 - `wifiDriver="wifi-qcom-ac"` використовує `/interface wifi` з діапазонами 802.11n/ac.
 - `wifiDriver="wifi-qcom"` використовує `/interface wifi` з діапазонами 802.11ax.
 - Якщо `enableWifi2Ghz=false` та `enableWifi5Ghz=false`, весь блок Wi-Fi пропускається. Профілі безпеки, віртуальні AP і bridge-порти Wi-Fi не створюються; Wi-Fi паролі не є обов'язковими.
-- Гостьова та IoT Wi-Fi мережі створюються лише коли ввімкнено 2.4 GHz.
+- Гостьова та IoT мережі створюються на кожному ввімкненому діапазоні окремо: 2.4 GHz — `wlan1-guest`/`wlan1-iot` (або `wifi-guest`/`wifi-iot`), 5 GHz — `wlan2-guest`/`wlan2-iot` (або `wifi-guest5`/`wifi-iot5`). Якщо ввімкнено лише 5 GHz, мережі все одно створюються.
+- Гостьовий та IoT SSID ізольовані: legacy — `default-forwarding=no`, нові драйвери — `datapath.client-isolation=yes`.
+- WPS вимикається на всіх legacy-інтерфейсах через `wps-mode=$wpsMode`; помилка версії не зупиняє імпорт, а лише пише попередження в лог.
 - Для нових драйверів імена фізичних радіо задаються вручну через `wifi2GhzInterface` та `wifi5GhzInterface`.
 
 Для hAP AC (RB962UiGS-5HacT2HnT) використовується `legacy`. Значення `wifi-qcom-ac` та `wifi-qcom` не призначені для цього MIPSBE-пристрою; конфігурація навмисно не визначає сумісність автоматично.
+
+## Trunk і VLAN
+
+Порти `lanPorts` (типово `ether2`–`ether4`) — access-порти VLAN 10. `trunkPort` (типово `ether5`) додається в bridge як `frame-types=admit-only-vlan-tagged` і входить до `tagged` кожного VLAN (10, 20, 30). Це дозволяє підключити другий AP або керований світч і передавати всі три мережі одним кабелем.
+
+Порти access отримують `pvid` і `frame-types=admit-only-untagged-and-priority-tagged`: теговані кадри на них відкидаються. Явний `untagged=` у `/interface bridge vlan` не використовується — RouterOS додає access-порти автоматично за `pvid`, тому для trunk достатньо `tagged`.
+
+`trunkPort` не може збігатися з `wanInterface` або з елементом `lanPorts` — це перевіряється і в `setup.sh`, і в `config.rsc`.
+
+MAC Winbox і neighbor discovery у `hap-ac` прив'язані до списку `LAN-L2` (access-порти), тому через trunk вони не працюють. Керування через trunk — за IP-адресою VLAN 10 (`vlan10-lan`).
+
+## mDNS
+
+`enableMdns=true` вмикає `mdns-repeat-ifaces` для LAN та IoT (якщо IoT увімкнений). Home бачить Chromecast, принтери й інші mDNS-пристрої IoT; Guest у повторювачі не бере участі. У INPUT-ланцюг додається дозвіл UDP 5353 з IoT, інакше firewall відкидає mDNS-пакети.
+
+Властивість потребує RouterOS 7.16+. Якщо `rosVersion` старший за фактичну версію, блок обгорнутий у `:do/on-error` і пише попередження, не зупиняючи імпорт.
+
+## Порядок застосування
+
+Firewall, NAT і обмеження служб стоять **до** Wi-Fi та WAN-клієнта. Сенс: `/import` зупиняється на першій помилці, і збій у пізнішому розділі не повинен лишати роутер відкритим. Якщо імпорт обірвався, роутер уже закритий firewall-ом; WAN-адресу він отримає лише після успішного проходження захисту.
 
 ## WireGuard
 
@@ -67,6 +93,8 @@ MikroTik Cloud DDNS лише оновлює DNS-ім'я. Він не обход�
 - **NAT** — `hap-ac` маскарадить лише мережі зі списку `NAT_ALLOWED`; `vbox-test` маскарадить усе з WAN (лабораторне середовище).
 - **RAW-правила** — анти-спуфінг приватних джерел та захист DNS є лише в `vbox-test`.
 - **Ідемпотентність** — `vbox-test` створює записи умовно, тому імпорт можна повторювати; `hap-ac` використовує безумовні `add` і розрахований на чисту конфігурацію після `--reset`.
+- **Спільне** — обидва профілі мають trunk-порт, mDNS-повторювач, параметр `rosVersion` і fail-safe порядок (firewall до WAN). WPS є лише в `hap-ac`, бо в `vbox-test` немає радіомодулів.
+- **Пароль адміністратора** — в обох профілях це плейсхолдер; `setup.sh` блокує передачу без заміни.
 
 ## Порти адміністрування
 

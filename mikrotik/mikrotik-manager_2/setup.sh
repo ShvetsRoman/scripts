@@ -92,6 +92,13 @@ WINBOX_PORT="$(var routerWinboxPort)"; WINBOX_PORT="${WINBOX_PORT:-8291}"
 [[ "$WINBOX_PORT" != "$SSH_PORT" ]] || die "routerWinboxPort не може збігатися з routerSshPort"
 [[ "$FILE_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "configFile: дозволені лише A-Z, a-z, цифри, крапка, дефіс та підкреслення"
 [[ "$FILE_NAME" != "." && "$FILE_NAME" != ".." ]] || die "Некоректне ім'я configFile"
+ROS_VERSION="$(var rosVersion)"; ROS_VERSION="${ROS_VERSION:-7.20}"
+[[ "$ROS_VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || die "rosVersion: очікується формат major.minor, наприклад 7.20"
+TRUNK_PORT="$(var trunkPort)"
+if [[ -n "$TRUNK_PORT" ]]; then
+    [[ "$TRUNK_PORT" != "$(var wanInterface)" ]] || die "trunkPort не може збігатися з wanInterface"
+    [[ "$TRUNK_PORT" =~ ^[A-Za-z0-9._-]+$ ]] || die "trunkPort: некоректне ім'я інтерфейсу"
+fi
 
 is_true(){ [[ "$(var "$1")" == "true" ]]; }
 placeholder(){ [[ "$1" == ЗАМІНІТЬ* || "$1" == CHANGE_ME* || "$1" == REPLACE_ME* ]]; }
@@ -112,8 +119,8 @@ if ((WIFI_ENABLED)); then
     esac
     check_secret wifiPassword "пароль основного Wi-Fi"
 fi
-if is_true enableGuest && is_true enableWifi2Ghz; then check_secret guestPassword "пароль гостьового Wi-Fi"; fi
-if is_true enableIot && is_true enableWifi2Ghz; then check_secret iotPassword "пароль IoT Wi-Fi"; fi
+if is_true enableGuest && { is_true enableWifi2Ghz || is_true enableWifi5Ghz; }; then check_secret guestPassword "пароль гостьового Wi-Fi"; fi
+if is_true enableIot && { is_true enableWifi2Ghz || is_true enableWifi5Ghz; }; then check_secret iotPassword "пароль IoT Wi-Fi"; fi
 WG_MODE="$(var wgEndpointMode)"
 WG_MODE="${WG_MODE:-mikrotik-ddns}"
 case "$WG_MODE" in
@@ -200,6 +207,9 @@ info "Конфігурація: $CONFIG"
 info "Файл призначення: /$FILE_NAME"
 if ((DO_RESET)); then info "Режим: завантаження + reset no-defaults + run-after-reset"; else info "Режим: лише завантаження, без застосування"; fi
 if ((WIFI_ENABLED)); then info "Wi-Fi: увімкнений, вибраний драйвер $WIFI_DRIVER"; else info "Wi-Fi: вимкнений, блок Wi-Fi буде пропущено"; fi
+info "RouterOS: цільова версія $ROS_VERSION (залежні можливості адаптуються)"
+if [[ -n "$TRUNK_PORT" ]]; then info "Trunk: $TRUNK_PORT (теговані VLAN 10/20/30)"; else info "Trunk: вимкнений"; fi
+info "mDNS: $(var enableMdns)"
 info "WireGuard: $WG_MODE"
 if [[ "$WG_MODE" == ip ]]; then info "WireGuard endpoint: $(var wgEndpointIp):$(var wgPort)"; elif [[ "$WG_MODE" == mikrotik-ddns ]]; then info "WireGuard endpoint: домен MikroTik Cloud DDNS (див. /ip cloud print), порт $(var wgPort)"; else info "WireGuard вимкнений"; fi
 

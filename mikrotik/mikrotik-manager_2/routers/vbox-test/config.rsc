@@ -11,6 +11,9 @@
 # - wanAdminAddresses — список довірених зовнішніх IP у форматі
 #   "198.51.100.10/32,203.0.113.20/32". Використовуйте власні реальні адреси.
 # - Автоматичні бекапи та нічний LED у цьому профілі відсутні.
+# - Trunk VLAN 10/20/30 — trunkPort (типово ether5); вимкнення: trunkPort "".
+# - mDNS між LAN та IoT — enableMdns (потребує RouterOS 7.16+).
+# - rosVersion задає цільову версію для available-from (7.20+) і mDNS.
 #
 # ПЕРШЕ ПІДКЛЮЧЕННЯ:
 # Якщо CHR ще має заводську адресу, тимчасово встановіть routerHost=192.168.88.1.
@@ -48,13 +51,22 @@
 :global ntpServer1 "ua.pool.ntp.org"
 :global ntpServer2 "time.cloudflare.com"
 :global adminUser "roman"
-:global adminPassword "11111111"
+# Пароль задається через setup.sh (змінна ADMIN_PASSWORD). Плейсхолдер
+# навмисно не є робочим паролем: без заміни імпорт зупиниться на guard.
+:global adminPassword "ЗАМІНІТЬ_НА_ПАРОЛЬ_ADMIN"
 
 # --- Мережеві перемикачі ---
 :global enableGuest false
 :global enableIot false 
 # IPv6: вимкнений за замовчуванням (протокол відключається на рівні стеку).
 :global enableIPv6 false
+
+# --- Версія RouterOS ---
+# Цільова версія у форматі major.minor. Від неї залежать необов'язкові
+# можливості: mDNS (7.16+), available-from (7.20+).
+:global rosVersion "7.20"
+# Обчислюється в 0а як major*1000+minor (7.20 -> 7020); не редагувати.
+:global rosVersionNum 0
 
 # --- WiFi: вимкнений для CHR ---
 :global enableWifi2Ghz false
@@ -86,7 +98,12 @@
 # --- Мережа ---
 :global wanInterface "ether1"
 :global bridgeName "bridge-lan"
-:global lanPorts {"ether2";"ether3";"ether4";"ether5"}
+:global lanPorts {"ether2";"ether3";"ether4"}
+# Trunk-порт несе теговані VLAN 10/20/30 для другого AP або світчу.
+# Порожній рядок "" вимикає trunk (порт тоді не використовується).
+:global trunkPort "ether5"
+# mDNS-повторювач між LAN та IoT; потребує RouterOS 7.16+.
+:global enableMdns true
 
 :global vlanLan 10
 :global vlanGuest 20
@@ -132,6 +149,30 @@
 :if (($enableWgWinbox != true) and ($enableWgWinbox != false)) do={:error "enableWgWinbox має бути true або false"}
 :if (($enableWanSsh = true) or ($enableWanWinbox = true)) do={
     :if ([:len $wanAdminAddresses] = 0) do={:error "Для WAN-адміністрування задайте wanAdminAddresses із довіреними IP/CIDR"}
+}
+:if (($enableMdns != true) and ($enableMdns != false)) do={:error "enableMdns має бути true або false"}
+:if (($trunkPort != "") and ($trunkPort = $wanInterface)) do={:error "trunkPort не може збігатися з wanInterface"}
+:if ($trunkPort != "") do={
+    :foreach p in=$lanPorts do={
+        :if ($p = $trunkPort) do={:error "trunkPort не може бути в lanPorts"}
+    }
+}
+
+# Розбір цільової версії: 7.20 -> 7020. Нижче за ним вибираються
+# доступні у цій версії властивості RouterOS.
+:local rosDot [:find $rosVersion "."]
+:if ($rosDot < 0) do={:error "rosVersion має бути у форматі major.minor, наприклад 7.20"}
+:local rosMajor [:tonum [:pick $rosVersion 0 $rosDot]]
+:local rosRest [:pick $rosVersion ($rosDot + 1) [:len $rosVersion]]
+:local rosRestDot [:find $rosRest "."]
+:local rosMinor 0
+:if ($rosRestDot >= 0) do={:set rosMinor [:tonum [:pick $rosRest 0 $rosRestDot]]} else={:set rosMinor [:tonum $rosRest]}
+:if (([:typeof $rosMajor] != "num") or ([:typeof $rosMinor] != "num")) do={:error "rosVersion має бути у форматі major.minor, наприклад 7.20"}
+:set rosVersionNum ($rosMajor * 1000 + $rosMinor)
+:if ($rosVersionNum < 7000) do={:error "rosVersion: підтримується RouterOS 7.x або новіше"}
+:local rosActual [/system resource get version]
+:if ([:pick $rosActual 0 [:len $rosVersion]] != $rosVersion) do={
+    :log warning "rosVersion=$rosVersion, пристрій працює на $rosActual — перевірте залежні від версії можливості"
 }
 
 # =============================================================================
@@ -187,9 +228,18 @@
 /interface bridge port
 :foreach p in=$lanPorts do={
     :if ([:len [find where interface=$p]] = 0) do={
-        add bridge=$bridgeName interface=$p pvid=$vlanLan comment="LAN-порт"
+        add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="LAN-порт"
     } else={
-        set [find where interface=$p] bridge=$bridgeName pvid=$vlanLan
+        set [find where interface=$p] bridge=$bridgeName pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged
+    }
+}
+# Trunk: лише теговані кадри; PVID не використовується, бо untagged
+# на trunk заборонено. VLAN 10/20/30 додаються в таблицю нижче.
+:if ($trunkPort != "") do={
+    :if ([:len [find where interface=$trunkPort]] = 0) do={
+        add bridge=$bridgeName interface=$trunkPort ingress-filtering=yes frame-types=admit-only-vlan-tagged comment="Trunk VLAN 10/20/30"
+    } else={
+        set [find where interface=$trunkPort] bridge=$bridgeName ingress-filtering=yes frame-types=admit-only-vlan-tagged
     }
 }
 
@@ -209,17 +259,27 @@
 }
 
 /interface bridge vlan
+# Trunk (якщо заданий) додається до tagged кожного VLAN. Порти доступу
+# з PVID відображаються як untagged автоматично; тут задаємо явно.
+:local taggedIfaces $bridgeName
+:if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
 :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanLan]] = 0) do={
-    add bridge=$bridgeName tagged=$bridgeName untagged=$lanPorts vlan-ids=$vlanLan
+    add bridge=$bridgeName tagged=$taggedIfaces untagged=$lanPorts vlan-ids=$vlanLan
+} else={
+    set [find where bridge=$bridgeName and vlan-ids=$vlanLan] tagged=$taggedIfaces untagged=$lanPorts
 }
 :if ($enableGuest = true) do={
     :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanGuest]] = 0) do={
-        add bridge=$bridgeName tagged=$bridgeName vlan-ids=$vlanGuest
+        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest
+    } else={
+        set [find where bridge=$bridgeName and vlan-ids=$vlanGuest] tagged=$taggedIfaces
     }
 }
 :if ($enableIot = true) do={
     :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanIot]] = 0) do={
-        add bridge=$bridgeName tagged=$bridgeName vlan-ids=$vlanIot
+        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot
+    } else={
+        set [find where bridge=$bridgeName and vlan-ids=$vlanIot] tagged=$taggedIfaces
     }
 }
 
@@ -256,7 +316,171 @@
 # =============================================================================
 
 # =============================================================================
-# 5. WAN — DHCP ВІД ВІРТУАЛЬНОГО NAT
+# 5. FIREWALL
+# =============================================================================
+# Firewall застосовується до WAN-клієнта: якщо пізніший розділ зупинить
+# імпорт, роутер усе одно залишиться закритим для зовнішнього доступу.
+
+# Для WAN-адміністрування довірені адреси пропускаються ДО bruteforce.
+# Це не дає власним IP потрапити до динамічного blacklist.
+# src-address у firewall приймає лише одне значення — список довірених
+# адрес розгортається в окреме правило на кожен IP/CIDR.
+:local wanAdminAddr ""
+:if ($enableWanSsh = true) do={
+    :foreach wanAdminAddr in=[:toarray $wanAdminAddresses] do={
+        /ip firewall filter add chain=input action=accept protocol=tcp dst-port=$routerSshPort \
+            src-address=$wanAdminAddr in-interface-list=WAN comment="WAN admin: SSH з довірених IP"
+    }
+}
+:if ($enableWanWinbox = true) do={
+    :foreach wanAdminAddr in=[:toarray $wanAdminAddresses] do={
+        /ip firewall filter add chain=input action=accept protocol=tcp dst-port=$routerWinboxPort \
+            src-address=$wanAdminAddr in-interface-list=WAN comment="WAN admin: Winbox з довірених IP"
+    }
+}
+
+/ip firewall filter
+# Bruteforce: правила застосовуються лише до WAN і розміщені перед established.
+:if ($enableBruteforce = true) do={
+    add chain=input action=drop protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist \
+        in-interface-list=WAN comment="BF: drop з чорного списку"
+    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
+        src-address-list=bf_stage2 in-interface-list=WAN address-list=bf_blacklist \
+        address-list-timeout=$bfBlacklistTime comment="BF: stage2 -> blacklist"
+    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
+        src-address-list=bf_stage1 in-interface-list=WAN address-list=bf_stage2 \
+        address-list-timeout=$bfStageTimeout comment="BF: stage1 -> stage2"
+    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
+        in-interface-list=WAN address-list=bf_stage1 address-list-timeout=$bfStageTimeout \
+        comment="BF: перший пакет -> stage1"
+}
+
+add chain=input action=accept connection-state=established,related comment="Input: established,related"
+add chain=input action=drop connection-state=invalid comment="Input: invalid"
+add chain=input action=accept protocol=icmp icmp-options=3:0-255 comment="Input: PMTU"
+add chain=input action=accept protocol=icmp icmp-options=0:0-255 limit=10,5:packet comment="Input: echo-reply"
+
+:if ($wgEndpointMode != "disabled") do={
+    add chain=input action=accept protocol=udp dst-port=$wgPort in-interface-list=WAN comment="Input: WireGuard з WAN"
+}
+
+add chain=input action=accept in-interface-list=LAN comment="Input: повний доступ з LAN"
+
+:if ($enableGuest = true) do={
+    add chain=input action=accept protocol=udp dst-port=53 in-interface-list=GUEST comment="Input: DNS GUEST"
+    add chain=input action=accept protocol=udp dst-port=67-68 in-interface-list=GUEST comment="Input: DHCP GUEST"
+    add chain=input action=drop in-interface-list=GUEST comment="Input: GUEST не має доступу до роутера"
+}
+:if ($enableIot = true) do={
+    add chain=input action=accept protocol=udp dst-port=53 in-interface-list=IOT comment="Input: DNS IOT"
+    add chain=input action=accept protocol=udp dst-port=67-68 in-interface-list=IOT comment="Input: DHCP IOT"
+    # Пакети mDNS обробляє повторювач роутера; без accept їх з'їсть drop нижче.
+    :if ($enableMdns = true) do={
+        add chain=input action=accept protocol=udp dst-port=5353 in-interface-list=IOT comment="Input: mDNS IOT"
+    }
+    add chain=input action=drop in-interface-list=IOT comment="Input: IOT не має доступу до роутера"
+}
+
+add chain=input action=drop in-interface-list=WAN log=yes log-prefix="fw-in-drop" comment="Input: решту з WAN відкинути"
+add chain=input action=drop log=yes log-prefix="fw-in-drop" comment="Input: типове відкидання"
+
+# FORWARD
+add chain=forward action=accept connection-state=established,related comment="Forward: established,related"
+add chain=forward action=drop connection-state=invalid comment="Forward: invalid"
+
+:if ($enableGuest = true) do={
+    add chain=forward action=drop src-address=$netGuest dst-address=$netLan comment="Forward: GUEST -> LAN заблоковано"
+    :if ($enableIot = true) do={ add chain=forward action=drop src-address=$netGuest dst-address=$netIot comment="Forward: GUEST -> IOT заблоковано" }
+    :if ($wgEndpointMode != "disabled") do={ add chain=forward action=drop src-address=$netGuest dst-address=$wgNet comment="Forward: GUEST -> VPN заблоковано" }
+}
+:if ($enableIot = true) do={
+    add chain=forward action=drop src-address=$netIot dst-address=$netLan comment="Forward: IOT -> LAN заблоковано"
+    :if ($enableGuest = true) do={ add chain=forward action=drop src-address=$netIot dst-address=$netGuest comment="Forward: IOT -> GUEST заблоковано" }
+    :if ($wgEndpointMode != "disabled") do={ add chain=forward action=drop src-address=$netIot dst-address=$wgNet comment="Forward: IOT -> VPN заблоковано" }
+    add chain=forward action=accept src-address=$netLan dst-address=$netIot comment="Forward: LAN -> IOT дозволено"
+}
+
+add chain=forward action=accept in-interface-list=LAN comment="Forward: LAN назовні"
+:if ($enableGuest = true) do={ add chain=forward action=accept in-interface-list=GUEST comment="Forward: GUEST назовні" }
+:if ($enableIot = true) do={ add chain=forward action=accept in-interface-list=IOT comment="Forward: IOT назовні" }
+add chain=forward action=drop in-interface-list=WAN log=yes log-prefix="fw-fwd-drop" comment="Forward: не dstnat-трафік з WAN"
+add chain=forward action=drop log=yes log-prefix="fw-fwd-drop" comment="Forward: типове відкидання"
+
+# NAT і захист від SYN flood — шлях RouterOS /ip settings (connection tracking
+# tcp-syn-cookie вважається застарілим, як і в основному профілі).
+/ip settings set tcp-syncookies=yes
+/ip firewall nat add chain=srcnat action=masquerade out-interface-list=WAN comment="NAT: локальні мережі в інтернет"
+
+/ip firewall raw
+add chain=prerouting action=drop protocol=udp dst-port=53 in-interface-list=WAN comment="RAW: DNS-router не назовні"
+# src-address у firewall приймає лише одне значення — список через кому
+# не підтримується, тому кожен приватний префікс додається окремим правилом.
+:local spoofNet ""
+:foreach spoofNet in={"10.0.0.0/8";"172.16.0.0/12";"192.168.0.0/16";"100.64.0.0/10";"127.0.0.0/8"} do={
+    /ip firewall raw add chain=prerouting action=drop src-address=$spoofNet in-interface-list=WAN comment="RAW: анти-спуфінг приватних джерел"
+}
+
+# =============================================================================
+# 6. СЛУЖБИ АДМІНІСТРУВАННЯ
+# =============================================================================
+
+/ip service
+set telnet disabled=yes
+set ftp disabled=yes
+set www disabled=yes
+set api disabled=yes
+:do { set www-ssl disabled=yes } on-error={}
+:do { set api-ssl disabled=yes } on-error={}
+:do { set btest-server disabled=yes } on-error={}
+
+# available-from з'явився в RouterOS 7.20; на старших версіях
+# використовується застарілий псевдонім address (те саме поле).
+# Списки джерел: LAN завжди; wgNet — лише коли WireGuard створюється та
+# відповідний тумблер дозволяє доступ через тунель. Довірені WAN-адреси
+# додаються для відповідної служби; firewall також має окремі allow-правила.
+:local sshNets $netLan
+:local winboxNets $netLan
+:if ($wgEndpointMode != "disabled") do={
+    :if ($enableWgSsh = true) do={:set sshNets ($sshNets . "," . $wgNet)}
+    :if ($enableWgWinbox = true) do={:set winboxNets ($winboxNets . "," . $wgNet)}
+}
+:if ($rosVersionNum >= 7020) do={
+    :if ($enableWanSsh = true) do={
+        /ip service set ssh port=$routerSshPort available-from=($sshNets . "," . $wanAdminAddresses)
+    } else={
+        /ip service set ssh port=$routerSshPort available-from=$sshNets
+    }
+    :if ($enableWanWinbox = true) do={
+        /ip service set winbox port=$routerWinboxPort available-from=($winboxNets . "," . $wanAdminAddresses)
+    } else={
+        /ip service set winbox port=$routerWinboxPort available-from=$winboxNets
+    }
+} else={
+    :log warning "rosVersion=$rosVersion: для /ip service використано address замість available-from"
+    :if ($enableWanSsh = true) do={
+        /ip service set ssh port=$routerSshPort address=($sshNets . "," . $wanAdminAddresses)
+    } else={
+        /ip service set ssh port=$routerSshPort address=$sshNets
+    }
+    :if ($enableWanWinbox = true) do={
+        /ip service set winbox port=$routerWinboxPort address=($winboxNets . "," . $wanAdminAddresses)
+    } else={
+        /ip service set winbox port=$routerWinboxPort address=$winboxNets
+    }
+}
+
+/ip ssh set strong-crypto=yes
+# З RouterOS 7.13 SNMP перенесено з /ip snmp на верхній рівень /snmp.
+/snmp set enabled=no
+
+/tool mac-server set allowed-interface-list=none
+/tool mac-server mac-winbox set allowed-interface-list=LAN
+/tool mac-server ping set enabled=no
+/ip neighbor discovery-settings set discover-interface-list=LAN
+/ip upnp set enabled=no
+
+# =============================================================================
+# 7. WAN — DHCP ВІД ВІРТУАЛЬНОГО NAT
 # =============================================================================
 
 /ip dhcp-client
@@ -265,7 +489,7 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
     dhcp-options=hostname,clientid disabled=no comment="DHCP-клієнт від провайдера"
 
 # =============================================================================
-# 6. IP-АДРЕСИ ТА DHCP-СЕРВЕРИ
+# 8. IP-АДРЕСИ ТА DHCP-СЕРВЕРИ
 # =============================================================================
 
 /ip address
@@ -313,156 +537,30 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 }
 
 # =============================================================================
-# 7. DNS
+# 9. DNS
 # =============================================================================
 
 /ip dns set servers=$dnsUpstream allow-remote-requests=yes max-udp-packet-size=512 cache-size=2048KiB
 
-# =============================================================================
-# 8. FIREWALL
-# =============================================================================
-
-# Для WAN-адміністрування довірені адреси пропускаються ДО bruteforce.
-# Це не дає власним IP потрапити до динамічного blacklist.
-# src-address у firewall приймає лише одне значення — список довірених
-# адрес розгортається в окреме правило на кожен IP/CIDR.
-:local wanAdminAddr ""
-:if ($enableWanSsh = true) do={
-    :foreach wanAdminAddr in=[:toarray $wanAdminAddresses] do={
-        /ip firewall filter add chain=input action=accept protocol=tcp dst-port=22 \
-            src-address=$wanAdminAddr in-interface-list=WAN comment="WAN admin: SSH з довірених IP"
-    }
-}
-:if ($enableWanWinbox = true) do={
-    :foreach wanAdminAddr in=[:toarray $wanAdminAddresses] do={
-        /ip firewall filter add chain=input action=accept protocol=tcp dst-port=$routerWinboxPort \
-            src-address=$wanAdminAddr in-interface-list=WAN comment="WAN admin: Winbox з довірених IP"
+# mDNS-повторювач: Home бачить пристрої IoT (Chromecast, принтери).
+# Guest навмисно не включений. Властивість з'явилася в RouterOS 7.16.
+:local mdnsIfaces $vifLan
+:if ($enableIot = true) do={:set mdnsIfaces ($mdnsIfaces . "," . $vifIot)}
+:if ($enableMdns = true) do={
+    :if ($rosVersionNum >= 7016) do={
+        :do {
+            /ip dns set mdns-repeat-ifaces=$mdnsIfaces
+        } on-error={
+            :log warning "mdns-repeat-ifaces відхилено; mDNS-повторювач вимкнено"
+        }
+    } else={
+        :log warning "rosVersion=$rosVersion: mDNS потребує 7.16+, пропущено"
     }
 }
 
-/ip firewall filter
-# Bruteforce: правила застосовуються лише до WAN і розміщені перед established.
-:if ($enableBruteforce = true) do={
-    add chain=input action=drop protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist \
-        in-interface-list=WAN comment="BF: drop з чорного списку"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        src-address-list=bf_stage2 in-interface-list=WAN address-list=bf_blacklist \
-        address-list-timeout=$bfBlacklistTime comment="BF: stage2 -> blacklist"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        src-address-list=bf_stage1 in-interface-list=WAN address-list=bf_stage2 \
-        address-list-timeout=$bfStageTimeout comment="BF: stage1 -> stage2"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        in-interface-list=WAN address-list=bf_stage1 address-list-timeout=$bfStageTimeout \
-        comment="BF: перший пакет -> stage1"
-}
-
-add chain=input action=accept connection-state=established,related comment="Input: established,related"
-add chain=input action=drop connection-state=invalid comment="Input: invalid"
-add chain=input action=accept protocol=icmp icmp-options=3:0-255 comment="Input: PMTU"
-add chain=input action=accept protocol=icmp icmp-options=0:0-255 limit=10,5:packet comment="Input: echo-reply"
-
-:if ($wgEndpointMode != "disabled") do={
-    add chain=input action=accept protocol=udp dst-port=$wgPort in-interface-list=WAN comment="Input: WireGuard з WAN"
-}
-
-add chain=input action=accept in-interface-list=LAN comment="Input: повний доступ з LAN"
-
-:if ($enableGuest = true) do={
-    add chain=input action=accept protocol=udp dst-port=53 in-interface-list=GUEST comment="Input: DNS GUEST"
-    add chain=input action=accept protocol=udp dst-port=67-68 in-interface-list=GUEST comment="Input: DHCP GUEST"
-    add chain=input action=drop in-interface-list=GUEST comment="Input: GUEST не має доступу до роутера"
-}
-:if ($enableIot = true) do={
-    add chain=input action=accept protocol=udp dst-port=53 in-interface-list=IOT comment="Input: DNS IOT"
-    add chain=input action=accept protocol=udp dst-port=67-68 in-interface-list=IOT comment="Input: DHCP IOT"
-    add chain=input action=drop in-interface-list=IOT comment="Input: IOT не має доступу до роутера"
-}
-
-add chain=input action=drop in-interface-list=WAN log=yes log-prefix="fw-in-drop" comment="Input: решту з WAN відкинути"
-add chain=input action=drop log=yes log-prefix="fw-in-drop" comment="Input: типове відкидання"
-
-# FORWARD
-add chain=forward action=accept connection-state=established,related comment="Forward: established,related"
-add chain=forward action=drop connection-state=invalid comment="Forward: invalid"
-
-:if ($enableGuest = true) do={
-    add chain=forward action=drop src-address=$netGuest dst-address=$netLan comment="Forward: GUEST -> LAN заблоковано"
-    :if ($enableIot = true) do={ add chain=forward action=drop src-address=$netGuest dst-address=$netIot comment="Forward: GUEST -> IOT заблоковано" }
-    :if ($wgEndpointMode != "disabled") do={ add chain=forward action=drop src-address=$netGuest dst-address=$wgNet comment="Forward: GUEST -> VPN заблоковано" }
-}
-:if ($enableIot = true) do={
-    add chain=forward action=drop src-address=$netIot dst-address=$netLan comment="Forward: IOT -> LAN заблоковано"
-    :if ($enableGuest = true) do={ add chain=forward action=drop src-address=$netIot dst-address=$netGuest comment="Forward: IOT -> GUEST заблоковано" }
-    :if ($wgEndpointMode != "disabled") do={ add chain=forward action=drop src-address=$netIot dst-address=$wgNet comment="Forward: IOT -> VPN заблоковано" }
-    add chain=forward action=accept src-address=$netLan dst-address=$netIot comment="Forward: LAN -> IOT дозволено"
-}
-
-add chain=forward action=accept in-interface-list=LAN comment="Forward: LAN назовні"
-:if ($enableGuest = true) do={ add chain=forward action=accept in-interface-list=GUEST comment="Forward: GUEST назовні" }
-:if ($enableIot = true) do={ add chain=forward action=accept in-interface-list=IOT comment="Forward: IOT назовні" }
-add chain=forward action=drop in-interface-list=WAN log=yes log-prefix="fw-fwd-drop" comment="Forward: не dstnat-трафік з WAN"
-add chain=forward action=drop log=yes log-prefix="fw-fwd-drop" comment="Forward: типове відкидання"
-
-# NAT і захист від SYN flood — шлях RouterOS /ip settings (connection tracking
-# tcp-syn-cookie вважається застарілим, як і в основному профілі).
-/ip settings set tcp-syncookies=yes
-/ip firewall nat add chain=srcnat action=masquerade out-interface-list=WAN comment="NAT: локальні мережі в інтернет"
-
-/ip firewall raw
-add chain=prerouting action=drop protocol=udp dst-port=53 in-interface-list=WAN comment="RAW: DNS-router не назовні"
-# src-address у firewall приймає лише одне значення — список через кому
-# не підтримується, тому кожен приватний префікс додається окремим правилом.
-:local spoofNet ""
-:foreach spoofNet in={"10.0.0.0/8";"172.16.0.0/12";"192.168.0.0/16";"100.64.0.0/10";"127.0.0.0/8"} do={
-    /ip firewall raw add chain=prerouting action=drop src-address=$spoofNet in-interface-list=WAN comment="RAW: анти-спуфінг приватних джерел"
-}
 
 # =============================================================================
-# 8а. СЛУЖБИ АДМІНІСТРУВАННЯ
-# =============================================================================
-
-/ip service
-set telnet disabled=yes
-set ftp disabled=yes
-set www disabled=yes
-set api disabled=yes
-:do { set www-ssl disabled=yes } on-error={}
-:do { set api-ssl disabled=yes } on-error={}
-:do { set btest-server disabled=yes } on-error={}
-
-# Цільова версія RouterOS >= 7.20, тому available-from застосовується напряму.
-# Списки джерел: LAN завжди; wgNet — лише коли WireGuard створюється та
-# відповідний тумблер дозволяє доступ через тунель. Довірені WAN-адреси
-# додаються для відповідної служби; firewall також має окремі allow-правила.
-:local sshNets $netLan
-:local winboxNets $netLan
-:if ($wgEndpointMode != "disabled") do={
-    :if ($enableWgSsh = true) do={:set sshNets ($sshNets . "," . $wgNet)}
-    :if ($enableWgWinbox = true) do={:set winboxNets ($winboxNets . "," . $wgNet)}
-}
-:if ($enableWanSsh = true) do={
-    set ssh port=$routerSshPort available-from=($sshNets . "," . $wanAdminAddresses)
-} else={
-    set ssh port=$routerSshPort available-from=$sshNets
-}
-:if ($enableWanWinbox = true) do={
-    set winbox port=$routerWinboxPort available-from=($winboxNets . "," . $wanAdminAddresses)
-} else={
-    set winbox port=$routerWinboxPort available-from=$winboxNets
-}
-
-/ip ssh set strong-crypto=yes
-# З RouterOS 7.13 SNMP перенесено з /ip snmp на верхній рівень /snmp.
-/snmp set enabled=no
-
-/tool mac-server set allowed-interface-list=none
-/tool mac-server mac-winbox set allowed-interface-list=LAN
-/tool mac-server ping set enabled=no
-/ip neighbor discovery-settings set discover-interface-list=LAN
-/ip upnp set enabled=no
-
-# =============================================================================
-# 9. WIREGUARD VPN — КЕРУЄТЬСЯ wgEndpointMode
+# 10. WIREGUARD VPN — КЕРУЄТЬСЯ wgEndpointMode
 # =============================================================================
 
 :if ($wgEndpointMode != "disabled") do={
@@ -489,13 +587,26 @@ set api disabled=yes
 # Приватний ключ клієнта зберігається лише на клієнтському пристрої.
 
 # =============================================================================
-# 10. QoS — ОПЦІЙНО
+# 11. QoS — ОПЦІЙНО
 # =============================================================================
 
 # /queue simple add name=limit-guest target=$netGuest max-limit=10M/10M comment="Обмеження швидкості GUEST"
 
 # =============================================================================
-# 11. ЗАВЕРШЕННЯ ТА МАРКЕР УСПІШНОГО ІМПОРТУ
+# 12. ЗАВЕРШЕННЯ ТА МАРКЕР УСПІШНОГО ІМПОРТУ
 # =============================================================================
 
 /system note set show-at-login=yes note="CONFIG OK — import finished. Authorization required. Unauthorized access is prohibited."
+
+# =============================================================================
+# ПІСЛЯ ЗАСТОСУВАННЯ ПЕРЕВІРИТИ:
+# /ip dhcp-client print detail
+# /interface bridge vlan print detail   (trunk: tagged bridge-lan,ether5)
+# /interface bridge port print detail    (ether5: admit-only-vlan-tagged)
+# /ip dns print                          (mdns-repeat-ifaces)
+# /ip firewall filter print stats
+# /ip dhcp-server lease print
+# /interface wireguard print detail
+# /ip cloud print (для режиму mikrotik-ddns)
+# /ping 1.1.1.1
+# =============================================================================

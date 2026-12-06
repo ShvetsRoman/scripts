@@ -58,4 +58,34 @@ if ! grep -q 'Wi-Fi: вимкнений' <<<"$DRY_OUTPUT"; then
   echo "FAIL: dry-run не повідомив про вимкнений Wi-Fi" >&2; exit 1
 fi
 
+# Guest/IoT на 5 ГГц: секрет потрібен, навіть якщо 2.4 вимкнено.
+cp "$ROOT/routers/hap-ac/config.rsc" "$TMP/routers/hap-ac/config.rsc"
+sed -i \
+  -e 's/:global enableWifi2Ghz true/:global enableWifi2Ghz false/' \
+  "$TMP/routers/hap-ac/config.rsc"
+DRY_OUTPUT="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)"
+if ! grep -q 'guestPassword' <<<"$DRY_OUTPUT"; then
+  echo "FAIL: гостьовий пароль не вимагається, коли лишився 5 ГГц" >&2; exit 1
+fi
+
+# trunkPort не може збігатися з WAN-інтерфейсом.
+cp "$ROOT/routers/hap-ac/config.rsc" "$TMP/routers/hap-ac/config.rsc"
+sed -i 's/:global trunkPort "ether5"/:global trunkPort "ether1"/' "$TMP/routers/hap-ac/config.rsc"
+if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
+  echo "FAIL: trunkPort = wanInterface прийнято" >&2; exit 1
+fi
+
+# Некоректний rosVersion відхиляється до передачі.
+cp "$ROOT/routers/hap-ac/config.rsc" "$TMP/routers/hap-ac/config.rsc"
+sed -i 's/:global rosVersion "7.20"/:global rosVersion "7"/' "$TMP/routers/hap-ac/config.rsc"
+if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
+  echo "FAIL: некоректний rosVersion прийнято" >&2; exit 1
+fi
+
+# Dry-run показує trunk і mDNS для типового профілю.
+cp "$ROOT/routers/hap-ac/config.rsc" "$TMP/routers/hap-ac/config.rsc"
+DRY_OUTPUT="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)"
+grep -q 'Trunk: ether5' <<<"$DRY_OUTPUT" || { echo "FAIL: немає рядка про trunk" >&2; exit 1; }
+grep -q 'mDNS: true' <<<"$DRY_OUTPUT" || { echo "FAIL: немає рядка про mDNS" >&2; exit 1; }
+
 printf '%s\n' "PASS: local setup.sh tests"
