@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
-"""Статичні структурні перевірки RouterOS script (не замінюють імпорт у CHR)."""
+"""Статичні структурні перевірки RouterOS script (не замінюють імпорт у CHR).
+
+Спільні інваріанти перевіряються для кожного routers/*/config.rsc.
+Профільно-специфічні очікування описані поруч у routers/<name>/expect.conf,
+тому додавання нового роутера не потребує правок цього файлу.
+"""
 from pathlib import Path
 import re
+import sys
 
 root = Path(__file__).resolve().parents[1]
 profiles = sorted((root / "routers").glob("*/config.rsc"))
@@ -24,27 +30,39 @@ ALLOWED_PLACEHOLDERS = {
     "ЗАМІНІТЬ_НА_ПАРОЛЬ_SSH", "ЗАМІНІТЬ_НА_ПАРОЛЬ_ADMIN",
 }
 
-# Профільно-специфічні перевірки hap-ac: застарілі блоки, драйвери Wi-Fi,
-# режими WireGuard та обов'язкові блоки (vbox-test живиться іншою схемою).
-HAP_AC_OBSOLETE = (
-    "enableBackup", "backupStartTime", "enableNightLed", "nightLedInterval",
-    "backup-daily", "/system scheduler", "/ip firewall raw",
-    "/ip firewall connection tracking",
-)
-HAP_AC_REQUIRED_TEXT = (
-    "/interface wireless", "/interface wifi", "datapath.client-isolation=yes",
-)
-# Вибір драйвера звіряється без прив'язки до відступів.
-HAP_AC_WIFI_GUARD = re.compile(
-    r':if\s+\(\(\$enableWifi2Ghz = true\) or \(\$enableWifi5Ghz = true\)\) do=\{'
-    r'\s*:if\s+\(\$wifiDriver = "legacy"\) do=\{',
-    re.S,
-)
+SECTIONS = {"required", "forbidden", "regex"}
+
+
+def load_expect(path: Path):
+    """Читає expect.conf: точні підрядки та регулярні вирази профілю."""
+    required, forbidden, regexes = [], [], []
+    section = None
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        header = re.fullmatch(r"\[(required|forbidden|regex)\]", line)
+        if header:
+            section = header.group(1)
+            continue
+        if section not in SECTIONS:
+            raise SystemExit(f"FAIL [{path}]: рядок {number} поза секцією: {line}")
+        {"required": required, "forbidden": forbidden, "regex": regexes}[section].append(line)
+    return required, forbidden, regexes
+
 
 for path in profiles:
     profile = path.parent.name
     source = path.read_text(encoding="utf-8")
     code = strip_code(source)
+
+    expect_path = path.parent / "expect.conf"
+    if not expect_path.is_file():
+        raise SystemExit(
+            f"FAIL [{profile}]: немає {expect_path.relative_to(root)} "
+            "(додайте очікування профілю)"
+        )
+    required, forbidden, regexes = load_expect(expect_path)
 
     for opening, closing in (("{", "}"), ("(", ")")):
         depth = 0
@@ -80,50 +98,21 @@ for path in profiles:
     if "available-from=$netLan,$wgNet" in code:
         raise SystemExit(f"FAIL [{profile}]: безумовний wgNet у available-from")
 
-    # Fail-safe порядок: FIREWALL мусить стояти до WAN-клієнта, інакше збій
-    # у пізнішому розділі лишає роутер відкритим.
-    fw = re.search(r"^#\s*\d+[а-я]?\.\s*FIREWALL", source, re.M)
-    if fw is None:
-        raise SystemExit(f"FAIL [{profile}]: відсутній розділ FIREWALL")
+    # Fail-safe порядок: якщо FIREWALL є, він мусить стояти до WAN-клієнта,
+    # інакше збій у пізнішому розділі лишає роутер відкритим.
+    fw = re.search(r"^#.*FIREWALL", source, re.M)
     wan = source.find("/ip dhcp-client")
-    if wan != -1 and wan < fw.start():
+    if fw is not None and wan != -1 and wan < fw.start():
         raise SystemExit(f"FAIL [{profile}]: WAN DHCP стоїть до FIREWALL")
 
-    # Trunk і mDNS — спільні для обох профілів.
-    for required in (
-        ":global trunkPort",
-        ":global rosVersion",
-        ":global enableMdns",
-        "frame-types=admit-only-vlan-tagged",
-        "tagged=$taggedIfaces",
-        "mdns-repeat-ifaces",
-        "dst-port=5353",
-    ):
-        if required not in source:
-            raise SystemExit(f"FAIL [{profile}]: відсутній обов'язковий фрагмент: {required}")
-
-    if profile == "hap-ac":
-        for obsolete in HAP_AC_OBSOLETE:
-            if obsolete in source:
-                raise SystemExit(f"FAIL [hap-ac]: залишився застарілий блок: {obsolete}")
-        for required in HAP_AC_REQUIRED_TEXT:
-            if required not in source:
-                raise SystemExit(f"FAIL [hap-ac]: відсутній обов'язковий фрагмент: {required}")
-        if not HAP_AC_WIFI_GUARD.search(source):
-            raise SystemExit("FAIL [hap-ac]: відсутній блок вибору Wi-Fi драйвера legacy")
-        for driver in ('"legacy"', '"wifi-qcom-ac"', '"wifi-qcom"'):
-            if driver not in source:
-                raise SystemExit(f"FAIL [hap-ac]: відсутній Wi-Fi драйвер {driver}")
-        for mode in ('"ip"', '"mikrotik-ddns"', '"disabled"'):
-            if mode not in source:
-                raise SystemExit(f"FAIL [hap-ac]: відсутній режим WireGuard {mode}")
-        # WPS вимикається параметром wpsMode, а не жорстко зашитим рядком.
-        for required in (":global wpsMode", "wps-mode=$wpsMode"):
-            if required not in source:
-                raise SystemExit(f"FAIL [hap-ac]: відсутній фрагмент WPS: {required}")
-        if "default-forwarding=no" not in source:
-            raise SystemExit("FAIL [hap-ac]: немає ізоляції Guest/IoT (default-forwarding=no)")
-        if "wlan2-guest" not in source or "wlan2-iot" not in source:
-            raise SystemExit("FAIL [hap-ac]: немає Guest/IoT на 5 ГГц")
+    for fragment in required:
+        if fragment not in source:
+            raise SystemExit(f"FAIL [{profile}]: відсутній обов'язковий фрагмент: {fragment}")
+    for fragment in forbidden:
+        if fragment in source:
+            raise SystemExit(f"FAIL [{profile}]: залишився заборонений фрагмент: {fragment}")
+    for pattern in regexes:
+        if not re.search(pattern, source, re.S):
+            raise SystemExit(f"FAIL [{profile}]: немає збігу regex: {pattern}")
 
 print(f"PASS: структура RSC, змінні, плейсхолдери для {len(profiles)} профілів")

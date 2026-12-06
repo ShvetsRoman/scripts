@@ -18,12 +18,16 @@ die(){ err "$*"; exit 1; }
 usage(){
     cat <<'HELP'
 Використання:
+  ./setup.sh --list                        Показати доступні профілі routers/
+  ./setup.sh --new my-router               Створити профіль з templates/router
   ./setup.sh --name hap-ac                 Завантажити config.rsc без застосування
   ./setup.sh --name hap-ac --reset         Завантажити та виконати reset + автозастосування
   ./setup.sh --name hap-ac --dry-run       Показати план без підключення та передачі
 
 Опції:
-  --name NAME              Каталог routers/NAME (обов'язково)
+  --list                   Показати профілі routers/ і вийти
+  --new NAME               Створити routers/NAME зі шаблону й вийти
+  --name NAME              Каталог routers/NAME (обов'язково, якщо не --list/--new)
   --reset                  Деструктивний reset no-defaults з run-after-reset
   --yes, -y                Не запитувати підтвердження для --reset
   --dry-run                Локальна перевірка та показ команд без мережевих дій
@@ -35,10 +39,12 @@ usage(){
 HELP
 }
 
-NAME=""; DO_RESET=0; ASSUME_YES=0; DRY_RUN=0
+NAME=""; NEW_NAME=""; DO_RESET=0; ASSUME_YES=0; DRY_RUN=0; LIST_ROUTERS=0
 SSH_KEY="${SSH_KEY:-}"; INSECURE_HOST_KEY=0
 while (($#)); do
     case "$1" in
+        --list) LIST_ROUTERS=1; shift ;;
+        --new) (($# >= 2)) || die "--new потребує значення"; NEW_NAME="$2"; shift 2 ;;
         --name) (($# >= 2)) || die "--name потребує значення"; NAME="$2"; shift 2 ;;
         --reset) DO_RESET=1; shift ;;
         --yes|-y) ASSUME_YES=1; shift ;;
@@ -50,11 +56,68 @@ while (($#)); do
     esac
 done
 
-[[ -n "$NAME" ]] || die "Не вказано --name"
-[[ "$NAME" =~ ^[a-z0-9-]+$ ]] || die "--name: дозволені малі латинські літери, цифри та дефіс"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+list_routers(){
+    local dir name desc found=0
+    for dir in "$SCRIPT_DIR"/routers/*/; do
+        [[ -d "$dir" ]] || continue
+        name="$(basename -- "$dir")"
+        [[ "$name" == _* ]] && continue
+        [[ -f "$dir/config.rsc" ]] || continue
+        desc=""
+        if [[ -f "$dir/meta" ]]; then
+            desc="$(sed -n 's/^description=//p' "$dir/meta" | head -n1)"
+        fi
+        printf '  %-16s %s\n' "$name" "${desc:-—}"
+        found=1
+    done
+    ((found)) || printf '  (немає жодного профілю)\n'
+}
+
+create_router(){
+    local name="$1"
+    local template="$SCRIPT_DIR/templates/router"
+    local dest="$SCRIPT_DIR/routers/$name"
+
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] \
+        || die "--new: ім'я має починатися з малої латинської літери або цифри й містити лише малі літери, цифри та дефіс"
+    [[ -d "$template" ]] || die "Не знайдено шаблон: $template"
+    if [[ -e "$dest" ]]; then
+        die "Профіль '$name' вже існує: routers/$name"
+    fi
+
+    mkdir -p "$SCRIPT_DIR/routers"
+    cp -r -- "$template" "$dest"
+    printf 'description=Профіль %s — заповніть опис\n' "$name" >"$dest/meta"
+
+    ok "Створено профіль routers/$name зі шаблону"
+    info "Далі відредагуйте config.rsc, meta та expect.conf, потім перевірте:"
+    info "  ./setup.sh --name $name --dry-run"
+}
+
+if [[ -n "$NEW_NAME" ]]; then
+    if [[ -n "$NAME" ]] || ((DO_RESET || DRY_RUN || LIST_ROUTERS)); then
+        die "--new не поєднується з --name, --list, --reset або --dry-run"
+    fi
+    create_router "$NEW_NAME"
+    exit 0
+fi
+
+if ((LIST_ROUTERS)); then
+    info "Доступні профілі:"
+    list_routers
+    exit 0
+fi
+
+[[ -n "$NAME" ]] || die "Не вказано --name (або скористайтеся --list)"
+[[ "$NAME" =~ ^[a-z0-9-]+$ ]] || die "--name: дозволені малі латинські літери, цифри та дефіс"
 CONFIG="$SCRIPT_DIR/routers/$NAME/config.rsc"
-[[ -f "$CONFIG" ]] || die "Не знайдено конфігурацію: $CONFIG"
+if [[ ! -f "$CONFIG" ]]; then
+    err "Не знайдено профіль '$NAME'. Доступні:"
+    list_routers >&2
+    exit 1
+fi
 
 if ((DRY_RUN == 0)); then
     command -v ssh >/dev/null 2>&1 || die "ssh не знайдено. Arch Linux: sudo pacman -S openssh"
@@ -77,28 +140,20 @@ parse_globals(){
 parse_globals "$CONFIG"
 var(){ printf '%s' "${VARS[$1]:-}"; }
 
+# Усі перевірки типів, діапазонів і сумісності параметрів зібрані в одному
+# місці — tools/validate-router.py. Той самий валідатор викликають тести,
+# тому setup.sh і перевірки не можуть розійтися.
+command -v python3 >/dev/null 2>&1 || die "python3 не знайдено. Arch Linux: sudo pacman -S python"
+python3 "$SCRIPT_DIR/tools/validate-router.py" --quiet "$CONFIG" \
+    || die "config.rsc не пройшов перевірку параметрів"
+
 HOST="$(var routerHost)"; USER_NAME="$(var routerUser)"; PASSWORD="$(var routerPassword)"
 SSH_PORT="$(var routerSshPort)"; FILE_NAME="$(var configFile)"
 SSH_PORT="${SSH_PORT:-22}"; FILE_NAME="${FILE_NAME:-config.rsc}"
-[[ -n "$HOST" ]] || die "Не задано routerHost у config.rsc"
-[[ -n "$USER_NAME" ]] || die "Не задано routerUser у config.rsc"
-ADMIN_USER="$(var adminUser)"
-[[ -n "$ADMIN_USER" ]] || die "Не задано adminUser у config.rsc"
 # routerUser і adminUser можуть відрізнятися: перший використовується лише для
 # SSH-підключення setup.sh, другий створюється самою конфігурацією RouterOS.
-[[ "$SSH_PORT" =~ ^[0-9]+$ ]] && ((10#$SSH_PORT >= 1 && 10#$SSH_PORT <= 65535)) || die "routerSshPort має бути числом 1..65535"
-WINBOX_PORT="$(var routerWinboxPort)"; WINBOX_PORT="${WINBOX_PORT:-8291}"
-[[ "$WINBOX_PORT" =~ ^[0-9]+$ ]] && ((10#$WINBOX_PORT >= 1 && 10#$WINBOX_PORT <= 65535)) || die "routerWinboxPort має бути числом 1..65535"
-[[ "$WINBOX_PORT" != "$SSH_PORT" ]] || die "routerWinboxPort не може збігатися з routerSshPort"
-[[ "$FILE_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "configFile: дозволені лише A-Z, a-z, цифри, крапка, дефіс та підкреслення"
-[[ "$FILE_NAME" != "." && "$FILE_NAME" != ".." ]] || die "Некоректне ім'я configFile"
 ROS_VERSION="$(var rosVersion)"; ROS_VERSION="${ROS_VERSION:-7.20}"
-[[ "$ROS_VERSION" =~ ^[0-9]+\.[0-9]+$ ]] || die "rosVersion: очікується формат major.minor, наприклад 7.20"
 TRUNK_PORT="$(var trunkPort)"
-if [[ -n "$TRUNK_PORT" ]]; then
-    [[ "$TRUNK_PORT" != "$(var wanInterface)" ]] || die "trunkPort не може збігатися з wanInterface"
-    [[ "$TRUNK_PORT" =~ ^[A-Za-z0-9._-]+$ ]] || die "trunkPort: некоректне ім'я інтерфейсу"
-fi
 
 is_true(){ [[ "$(var "$1")" == "true" ]]; }
 placeholder(){ [[ "$1" == ЗАМІНІТЬ* || "$1" == CHANGE_ME* || "$1" == REPLACE_ME* ]]; }
@@ -113,32 +168,14 @@ WIFI_ENABLED=0
 if is_true enableWifi2Ghz || is_true enableWifi5Ghz; then WIFI_ENABLED=1; fi
 WIFI_DRIVER="$(var wifiDriver)"
 if ((WIFI_ENABLED)); then
-    case "$WIFI_DRIVER" in
-        legacy|wifi-qcom-ac|wifi-qcom) ;;
-        *) die "wifiDriver має бути legacy, wifi-qcom-ac або wifi-qcom (коли Wi-Fi увімкнений)" ;;
-    esac
     check_secret wifiPassword "пароль основного Wi-Fi"
 fi
 if is_true enableGuest && { is_true enableWifi2Ghz || is_true enableWifi5Ghz; }; then check_secret guestPassword "пароль гостьового Wi-Fi"; fi
 if is_true enableIot && { is_true enableWifi2Ghz || is_true enableWifi5Ghz; }; then check_secret iotPassword "пароль IoT Wi-Fi"; fi
 WG_MODE="$(var wgEndpointMode)"
 WG_MODE="${WG_MODE:-mikrotik-ddns}"
-case "$WG_MODE" in
-    ip) [[ -n "$(var wgEndpointIp)" ]] || die "Для wgEndpointMode=ip задайте wgEndpointIp"; placeholder "$(var wgEndpointIp)" && die "wgEndpointIp містить плейсхолдер"; check_secret wgPeerKey "публічний ключ WireGuard-клієнта" ;;
-    mikrotik-ddns) check_secret wgPeerKey "публічний ключ WireGuard-клієнта" ;;
-    disabled) ;;
-    *) die "wgEndpointMode має бути ip, mikrotik-ddns або disabled" ;;
-esac
 if [[ "$WG_MODE" != "disabled" ]]; then
-    WG_PORT="$(var wgPort)"
-    [[ "$WG_PORT" =~ ^[0-9]+$ ]] && ((10#$WG_PORT >= 1 && 10#$WG_PORT <= 65535)) || die "wgPort має бути числом 1..65535"
-fi
-if is_true enableBruteforce; then
-    BF_PORTS="$(var bfPorts)"
-    [[ "$BF_PORTS" =~ ^[0-9]+(,[0-9]+)*$ ]] || die "bfPorts: очікується список портів через кому, наприклад \"22,8291\""
-fi
-if is_true enableWanSsh || is_true enableWanWinbox; then
-    [[ -n "$(var wanAdminAddresses)" ]] || die "Для WAN SSH/Winbox задайте wanAdminAddresses"
+    check_secret wgPeerKey "публічний ключ WireGuard-клієнта"
 fi
 
 if ((${#PLACEHOLDERS[@]})); then
