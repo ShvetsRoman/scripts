@@ -65,6 +65,12 @@ sudo pacman -S sshpass
 `tools/validate-router.py`, що й dry-run, і перевіряє кожен профіль з
 каталогу `routers/`; при наявності помилок завершення йде з кодом 1.
 
+Перевірка одного профілю:
+
+```bash
+./setup.sh --check --name hap-ac
+```
+
 Перевірити параметри та побачити план без SSH/SCP:
 
 ```bash

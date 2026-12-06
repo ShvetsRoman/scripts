@@ -26,7 +26,7 @@ usage(){
 
 Опції:
   --list                   Показати профілі routers/ і вийти
-  --check                  Локально перевірити всі профілі (без мережі)
+  --check                  Локально перевірити профілі (без мережі); з --name — один профіль
   --new NAME               Створити routers/NAME зі шаблону й вийти
   --name NAME              Каталог routers/NAME (обов'язково, якщо не --list/--new)
   --reset                  Деструктивний reset no-defaults з run-after-reset
@@ -113,17 +113,25 @@ if ((LIST_ROUTERS)); then
 fi
 
 # Локальна перевірка всіх профілів: запуск валідатора параметрів без мережевих дій.
+check_one(){
+    local profile="$1"
+    local dir="$SCRIPT_DIR/routers/$profile/"
+    if [[ ! -f "$dir/config.rsc" ]]; then
+        err "Не знайдено профіль '$profile'. Доступні:"
+        list_routers >&2
+        return 1
+    fi
+    info "Перевірка профілю $profile..."
+    python3 "$SCRIPT_DIR/tools/validate-router.py" --quiet "$dir/config.rsc"
+}
+
 check_all(){
     local dir name failures=0
     for dir in "$SCRIPT_DIR"/routers/*/; do
         [[ -d "$dir" ]] || continue
         name="$(basename -- "$dir")"
         [[ "$name" == _* ]] && continue
-        [[ -f "$dir/config.rsc" ]] || continue
-        info "Перевірка профілю $name..."
-        if ! python3 "$SCRIPT_DIR/tools/validate-router.py" --quiet "$dir/config.rsc"; then
-            failures=$((failures + 1))
-        fi
+        check_one "$name" || failures=$((failures + 1))
     done
     if ((failures > 0)); then
         die "Провалено перевірок у $failures профіліх"
@@ -132,6 +140,11 @@ check_all(){
 }
 
 if ((CHECK_ALL)); then
+    if [[ -n "$NAME" ]]; then
+        check_one "$NAME" || die "Провалено перевірки про профіль '$NAME'"
+        ok "Профіль '$NAME' пройшло перевірку"
+        exit 0
+    fi
     check_all
     exit 0
 fi

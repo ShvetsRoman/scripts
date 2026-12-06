@@ -111,6 +111,15 @@ CHECK_OUT="$("$TMP/setup.sh" --check 2>&1)" || fail "--check завершивс�
 grep -q 'Усі профілі routers/ пройшли перевірку' <<<"$CHECK_OUT" || fail "--check: очікуваний успіх відсутній"
 pass "--check перевіряє всі профілі локально"
 
+CHECK_ONE_OUT="$("$TMP/setup.sh" --check --name hap-ac 2>&1)" || fail "--check --name hap-ac завершився з помилкою"
+grep -q "Профіль 'hap-ac' пройшло перевірку" <<<"$CHECK_ONE_OUT" || fail "--check --name hap-ac: очікуваний успіх відсутній"
+pass "--check --name hap-ac проходить перевірку"
+
+if "$TMP/setup.sh" --check --name no-such-router >/dev/null 2>&1; then
+    fail "--check --name приймає неіснуючий профіль"
+fi
+pass "--check --name відхиляє неіснуючий профіль"
+
 "$TMP/setup.sh" --new bad-router >/dev/null 2>&1
 sed -i 's/:global routerSshPort 22/:global routerSshPort 70000/' "$TMP/routers/bad-router/config.rsc"
 if "$TMP/setup.sh" --check >/dev/null 2>&1; then
