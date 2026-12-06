@@ -106,6 +106,19 @@ cp -r "$ROOT/templates/router" "$TMP/routers/template-check"
 "$TMP/setup.sh" --name template-check --dry-run >/dev/null 2>&1 || fail "dry-run шаблону"
 pass "dry-run шаблону нового роутера"
 
+# --- --check: локальна перевірка всіх профілів ---
+CHECK_OUT="$("$TMP/setup.sh" --check 2>&1)" || fail "--check завершився з помилкою"
+grep -q 'Усі профілі routers/ пройшли перевірку' <<<"$CHECK_OUT" || fail "--check: очікуваний успіх відсутній"
+pass "--check перевіряє всі профілі локально"
+
+"$TMP/setup.sh" --new bad-router >/dev/null 2>&1
+sed -i 's/:global routerSshPort 22/:global routerSshPort 70000/' "$TMP/routers/bad-router/config.rsc"
+if "$TMP/setup.sh" --check >/dev/null 2>&1; then
+    fail "--check не виявив невірний порт"
+fi
+rm -rf "$TMP/routers/bad-router"
+pass "--check виявляє невірні параметри"
+
 # --- Валідація параметрів ---
 sed -i 's/:global routerSshPort 22/:global routerSshPort 70000/' "$TMP/routers/hap-ac/config.rsc"
 if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then

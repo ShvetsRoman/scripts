@@ -26,6 +26,7 @@ usage(){
 
 Опції:
   --list                   Показати профілі routers/ і вийти
+  --check                  Локально перевірити всі профілі (без мережі)
   --new NAME               Створити routers/NAME зі шаблону й вийти
   --name NAME              Каталог routers/NAME (обов'язково, якщо не --list/--new)
   --reset                  Деструктивний reset no-defaults з run-after-reset
@@ -39,11 +40,12 @@ usage(){
 HELP
 }
 
-NAME=""; NEW_NAME=""; DO_RESET=0; ASSUME_YES=0; DRY_RUN=0; LIST_ROUTERS=0
+NAME=""; NEW_NAME=""; DO_RESET=0; ASSUME_YES=0; DRY_RUN=0; LIST_ROUTERS=0; CHECK_ALL=0
 SSH_KEY="${SSH_KEY:-}"; INSECURE_HOST_KEY=0
 while (($#)); do
     case "$1" in
         --list) LIST_ROUTERS=1; shift ;;
+        --check) CHECK_ALL=1; shift ;;
         --new) (($# >= 2)) || die "--new потребує значення"; NEW_NAME="$2"; shift 2 ;;
         --name) (($# >= 2)) || die "--name потребує значення"; NAME="$2"; shift 2 ;;
         --reset) DO_RESET=1; shift ;;
@@ -107,6 +109,30 @@ fi
 if ((LIST_ROUTERS)); then
     info "Доступні профілі:"
     list_routers
+    exit 0
+fi
+
+# Локальна перевірка всіх профілів: запуск валідатора параметрів без мережевих дій.
+check_all(){
+    local dir name failures=0
+    for dir in "$SCRIPT_DIR"/routers/*/; do
+        [[ -d "$dir" ]] || continue
+        name="$(basename -- "$dir")"
+        [[ "$name" == _* ]] && continue
+        [[ -f "$dir/config.rsc" ]] || continue
+        info "Перевірка профілю $name..."
+        if ! python3 "$SCRIPT_DIR/tools/validate-router.py" --quiet "$dir/config.rsc"; then
+            failures=$((failures + 1))
+        fi
+    done
+    if ((failures > 0)); then
+        die "Провалено перевірок у $failures профіліх"
+    fi
+    ok "Усі профілі routers/ пройшли перевірку"
+}
+
+if ((CHECK_ALL)); then
+    check_all
     exit 0
 fi
 
