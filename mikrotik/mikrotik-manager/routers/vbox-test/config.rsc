@@ -40,7 +40,7 @@
 # --- Підключення setup.sh ---
 :global routerHost "192.168.10.1"
 :global routerUser "roman"
-:global routerPassword ""
+:global routerPassword "11111111"
 # Порти SSH та Winbox, які слухає роутер; SSH-порт також використовує setup.sh.
 # Якщо змінюєте порт — додайте його до bfPorts.
 :global routerSshPort 22
@@ -55,11 +55,11 @@
 :global adminUser "roman"
 # Пароль задається через setup.sh (змінна ADMIN_PASSWORD). Плейсхолдер
 # навмисно не є робочим паролем: без заміни імпорт зупиниться на guard.
-:global adminPassword "ЗАМІНІТЬ_НА_ПАРОЛЬ_ADMIN"
+:global adminPassword "11111111"
 
 # --- Мережеві перемикачі ---
 :global enableGuest false
-:global enableIot false 
+:global enableIot false
 # IPv6: вимкнений за замовчуванням (протокол відключається на рівні стеку).
 :global enableIPv6 false
 
@@ -100,10 +100,10 @@
 # --- Мережа ---
 :global wanInterface "ether1"
 :global bridgeName "bridge-lan"
-:global lanPorts {"ether2";"ether3";"ether4"}
+:global lanPorts {"ether2";"ether3";"ether4";"ether5"}
 # Trunk-порт несе теговані VLAN 10/20/30 для другого AP або світчу.
 # Порожній рядок "" вимикає trunk (порт тоді не використовується).
-:global trunkPort "ether5"
+:global trunkPort ""
 # mDNS-повторювач між LAN та IoT; потребує RouterOS 7.16+.
 :global enableMdns true
 
