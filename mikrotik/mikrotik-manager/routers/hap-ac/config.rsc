@@ -11,6 +11,8 @@
 #    створює серверний інтерфейс та peer.
 # 4. Рекомендовано застосовувати на чистій конфігурації через setup.sh --reset.
 # 5. Trunk VLAN 10/20/30 — trunkPort (типово ether5); вимкнення: trunkPort "".
+#    VLAN для LAN потрібен лише за наявності Guest, IoT або trunk.
+#    SSID Guest/IoT завжди приховані (hide-ssid).
 # 6. WPS вимикається на legacy-радіо через wpsMode; для іншої версії RouterOS
 #    значення можна змінити, не редагуючи логіку.
 # =============================================================================
@@ -183,6 +185,12 @@
     :log warning "rosVersion=$rosVersion, пристрій працює на $rosActual — перевірте залежні від версії можливості"
 }
 
+# VLAN для LAN потрібен лише за наявності гостьової мережі, IoT або trunk.
+# Якщо все це вимкнено, LAN працює як плоский міст без VLAN.
+:local useVlan (($enableGuest = true) or ($enableIot = true) or ($trunkPort != ""))
+:local lanIf $bridgeName
+:if ($useVlan = true) do={:set lanIf $vifLan}
+
 # =============================================================================
 # 1. СИСТЕМА, ЧАС, ЖУРНАЛ
 # =============================================================================
@@ -225,7 +233,11 @@
 # frame-types задаються на кожному bridge-порті, а не на самому мосту.
 /interface bridge add name=$bridgeName protocol-mode=rstp vlan-filtering=no comment="Основний міст LAN"
 :foreach p in=$lanPorts do={
-    /interface bridge port add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Дротовий LAN"
+    :if ($useVlan = true) do={
+        /interface bridge port add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Дротовий LAN"
+    } else={
+        /interface bridge port add bridge=$bridgeName interface=$p comment="Дротовий LAN"
+    }
 }
 
 # Trunk: лише теговані кадри, PVID не використовується (untagged заборонено).
@@ -234,7 +246,7 @@
     /interface bridge port add bridge=$bridgeName interface=$trunkPort ingress-filtering=yes frame-types=admit-only-vlan-tagged comment="Trunk VLAN 10/20/30"
 }
 
-/interface vlan add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"
+:if ($useVlan = true) do={/interface vlan add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"}
 :if ($enableGuest = true) do={/interface vlan add name=$vifGuest vlan-id=$vlanGuest interface=$bridgeName comment="Гостьова мережа"}
 :if ($enableIot = true) do={/interface vlan add name=$vifIot vlan-id=$vlanIot interface=$bridgeName comment="Мережа IoT"}
 
@@ -242,7 +254,7 @@
 /interface list add name=LAN comment="Основна мережа та VPN"
 /interface list add name=LAN-L2 comment="Фізичні LAN-порти для MAC Winbox та discovery"
 /interface list member add list=WAN interface=$wanInterface
-/interface list member add list=LAN interface=$vifLan
+/interface list member add list=LAN interface=$lanIf
 :foreach p in=$lanPorts do={/interface list member add list=LAN-L2 interface=$p}
 :if ($enableGuest = true) do={
     /interface list add name=GUEST comment="Гостьова мережа"
@@ -403,13 +415,21 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 
         :if ($enableWifi2Ghz = true) do={
             /interface wireless set wlan1 disabled=no mode=ap-bridge band=2ghz-b/g/n channel-width=20/40mhz-eC country=ukraine ssid=$wifiSsid security-profile=sec-home hide-ssid=no wireless-protocol=802.11 comment="Основний Wi-Fi 2.4 GHz"
-            /interface bridge port add bridge=$bridgeName interface=wlan1 pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+            :if ($useVlan = true) do={
+                /interface bridge port add bridge=$bridgeName interface=wlan1 pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+            } else={
+                /interface bridge port add bridge=$bridgeName interface=wlan1 comment="Wi-Fi 2.4 GHz LAN"
+            }
             /interface list member add list=LAN-L2 interface=wlan1
         } else={/interface wireless set wlan1 disabled=yes}
 
         :if ($enableWifi5Ghz = true) do={
             /interface wireless set wlan2 disabled=no mode=ap-bridge band=5ghz-a/n/ac channel-width=20/40/80mhz-eeeC country=ukraine ssid=$wifiSsid security-profile=sec-home hide-ssid=no wireless-protocol=802.11 comment="Основний Wi-Fi 5 GHz"
-            /interface bridge port add bridge=$bridgeName interface=wlan2 pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+            :if ($useVlan = true) do={
+                /interface bridge port add bridge=$bridgeName interface=wlan2 pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+            } else={
+                /interface bridge port add bridge=$bridgeName interface=wlan2 comment="Wi-Fi 5 GHz LAN"
+            }
             /interface list member add list=LAN-L2 interface=wlan2
         } else={/interface wireless set wlan2 disabled=yes}
 
@@ -418,22 +438,22 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
         :if (($enableGuest = true) and (($enableWifi2Ghz = true) or ($enableWifi5Ghz = true))) do={
             /interface wireless security-profiles add name=sec-guest mode=dynamic-keys authentication-types=wpa2-psk group-ciphers=aes-ccm unicast-ciphers=aes-ccm wpa2-pre-shared-key=$guestPassword disable-pmkid=yes comment="Гостьовий Wi-Fi"
             :if ($enableWifi2Ghz = true) do={
-                /interface wireless add name=wlan1-guest master-interface=wlan1 mode=ap-bridge ssid=$guestSsid security-profile=sec-guest vlan-mode=no-tag default-forwarding=no disabled=no comment="Гостьовий Wi-Fi 2.4 GHz"
+                /interface wireless add name=wlan1-guest master-interface=wlan1 mode=ap-bridge ssid=$guestSsid hide-ssid=yes security-profile=sec-guest vlan-mode=no-tag default-forwarding=no disabled=no comment="Гостьовий Wi-Fi 2.4 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wlan1-guest pvid=$vlanGuest ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Guest Wi-Fi"
             }
             :if ($enableWifi5Ghz = true) do={
-                /interface wireless add name=wlan2-guest master-interface=wlan2 mode=ap-bridge ssid=$guestSsid security-profile=sec-guest vlan-mode=no-tag default-forwarding=no disabled=no comment="Гостьовий Wi-Fi 5 GHz"
+                /interface wireless add name=wlan2-guest master-interface=wlan2 mode=ap-bridge ssid=$guestSsid hide-ssid=yes security-profile=sec-guest vlan-mode=no-tag default-forwarding=no disabled=no comment="Гостьовий Wi-Fi 5 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wlan2-guest pvid=$vlanGuest ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Guest Wi-Fi 5 GHz"
             }
         }
         :if (($enableIot = true) and (($enableWifi2Ghz = true) or ($enableWifi5Ghz = true))) do={
             /interface wireless security-profiles add name=sec-iot mode=dynamic-keys authentication-types=wpa2-psk group-ciphers=aes-ccm unicast-ciphers=aes-ccm wpa2-pre-shared-key=$iotPassword disable-pmkid=yes comment="IoT Wi-Fi"
             :if ($enableWifi2Ghz = true) do={
-                /interface wireless add name=wlan1-iot master-interface=wlan1 mode=ap-bridge ssid=$iotSsid security-profile=sec-iot vlan-mode=no-tag default-forwarding=no disabled=no comment="IoT Wi-Fi 2.4 GHz"
+                /interface wireless add name=wlan1-iot master-interface=wlan1 mode=ap-bridge ssid=$iotSsid hide-ssid=yes security-profile=sec-iot vlan-mode=no-tag default-forwarding=no disabled=no comment="IoT Wi-Fi 2.4 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wlan1-iot pvid=$vlanIot ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="IoT Wi-Fi"
             }
             :if ($enableWifi5Ghz = true) do={
-                /interface wireless add name=wlan2-iot master-interface=wlan2 mode=ap-bridge ssid=$iotSsid security-profile=sec-iot vlan-mode=no-tag default-forwarding=no disabled=no comment="IoT Wi-Fi 5 GHz"
+                /interface wireless add name=wlan2-iot master-interface=wlan2 mode=ap-bridge ssid=$iotSsid hide-ssid=yes security-profile=sec-iot vlan-mode=no-tag default-forwarding=no disabled=no comment="IoT Wi-Fi 5 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wlan2-iot pvid=$vlanIot ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="IoT Wi-Fi 5 GHz"
             }
         }
@@ -459,24 +479,40 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
         :if ($wifiDriver = "wifi-qcom-ac") do={
             :if ($enableWifi2Ghz = true) do={
                 /interface wifi set [find where default-name=$wifi2GhzInterface] disabled=no configuration.mode=ap configuration.country=Ukraine configuration.ssid=$wifiSsid channel.band=2ghz-n channel.width=20/40mhz security.authentication-types=wpa2-psk security.passphrase=$wifiPassword security.wps=disable
-                /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+                :if ($useVlan = true) do={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+                } else={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface comment="Wi-Fi 2.4 GHz LAN"
+                }
                 /interface list member add list=LAN-L2 interface=$wifi2GhzInterface
             } else={/interface wifi set [find where default-name=$wifi2GhzInterface] disabled=yes}
             :if ($enableWifi5Ghz = true) do={
                 /interface wifi set [find where default-name=$wifi5GhzInterface] disabled=no configuration.mode=ap configuration.country=Ukraine configuration.ssid=$wifiSsid channel.band=5ghz-ac channel.width=20/40/80mhz security.authentication-types=wpa2-psk security.passphrase=$wifiPassword security.wps=disable
-                /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+                :if ($useVlan = true) do={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+                } else={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface comment="Wi-Fi 5 GHz LAN"
+                }
                 /interface list member add list=LAN-L2 interface=$wifi5GhzInterface
             } else={/interface wifi set [find where default-name=$wifi5GhzInterface] disabled=yes}
         } else={
             # wifi-qcom: Wi-Fi 6 / 802.11ax
             :if ($enableWifi2Ghz = true) do={
                 /interface wifi set [find where default-name=$wifi2GhzInterface] disabled=no configuration.mode=ap configuration.country=Ukraine configuration.ssid=$wifiSsid channel.band=2ghz-ax channel.width=20/40mhz security.authentication-types=wpa2-psk security.passphrase=$wifiPassword security.wps=disable
-                /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+                :if ($useVlan = true) do={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 2.4 GHz LAN"
+                } else={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi2GhzInterface comment="Wi-Fi 2.4 GHz LAN"
+                }
                 /interface list member add list=LAN-L2 interface=$wifi2GhzInterface
             } else={/interface wifi set [find where default-name=$wifi2GhzInterface] disabled=yes}
             :if ($enableWifi5Ghz = true) do={
                 /interface wifi set [find where default-name=$wifi5GhzInterface] disabled=no configuration.mode=ap configuration.country=Ukraine configuration.ssid=$wifiSsid channel.band=5ghz-ax channel.width=20/40/80mhz security.authentication-types=wpa2-psk security.passphrase=$wifiPassword security.wps=disable
-                /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+                :if ($useVlan = true) do={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Wi-Fi 5 GHz LAN"
+                } else={
+                    /interface bridge port add bridge=$bridgeName interface=$wifi5GhzInterface comment="Wi-Fi 5 GHz LAN"
+                }
                 /interface list member add list=LAN-L2 interface=$wifi5GhzInterface
             } else={/interface wifi set [find where default-name=$wifi5GhzInterface] disabled=yes}
         }
@@ -484,21 +520,21 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
         # Guest та IoT створюються на кожному ввімкненому радіо.
         :if (($enableGuest = true) and (($enableWifi2Ghz = true) or ($enableWifi5Ghz = true))) do={
             :if ($enableWifi2Ghz = true) do={
-                /interface wifi add name=wifi-guest master-interface=$wifi2GhzInterface configuration.mode=ap configuration.ssid=$guestSsid security.authentication-types=wpa2-psk security.passphrase=$guestPassword datapath.client-isolation=yes disabled=no comment="Гостьовий Wi-Fi 2.4 GHz"
+                /interface wifi add name=wifi-guest master-interface=$wifi2GhzInterface configuration.mode=ap configuration.ssid=$guestSsid configuration.hide-ssid=yes security.authentication-types=wpa2-psk security.passphrase=$guestPassword datapath.client-isolation=yes disabled=no comment="Гостьовий Wi-Fi 2.4 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wifi-guest pvid=$vlanGuest ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Guest Wi-Fi"
             }
             :if ($enableWifi5Ghz = true) do={
-                /interface wifi add name=wifi-guest5 master-interface=$wifi5GhzInterface configuration.mode=ap configuration.ssid=$guestSsid security.authentication-types=wpa2-psk security.passphrase=$guestPassword datapath.client-isolation=yes disabled=no comment="Гостьовий Wi-Fi 5 GHz"
+                /interface wifi add name=wifi-guest5 master-interface=$wifi5GhzInterface configuration.mode=ap configuration.ssid=$guestSsid configuration.hide-ssid=yes security.authentication-types=wpa2-psk security.passphrase=$guestPassword datapath.client-isolation=yes disabled=no comment="Гостьовий Wi-Fi 5 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wifi-guest5 pvid=$vlanGuest ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="Guest Wi-Fi 5 GHz"
             }
         }
         :if (($enableIot = true) and (($enableWifi2Ghz = true) or ($enableWifi5Ghz = true))) do={
             :if ($enableWifi2Ghz = true) do={
-                /interface wifi add name=wifi-iot master-interface=$wifi2GhzInterface configuration.mode=ap configuration.ssid=$iotSsid security.authentication-types=wpa2-psk security.passphrase=$iotPassword datapath.client-isolation=yes disabled=no comment="IoT Wi-Fi 2.4 GHz"
+                /interface wifi add name=wifi-iot master-interface=$wifi2GhzInterface configuration.mode=ap configuration.ssid=$iotSsid configuration.hide-ssid=yes security.authentication-types=wpa2-psk security.passphrase=$iotPassword datapath.client-isolation=yes disabled=no comment="IoT Wi-Fi 2.4 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wifi-iot pvid=$vlanIot ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="IoT Wi-Fi 2.4 GHz"
             }
             :if ($enableWifi5Ghz = true) do={
-                /interface wifi add name=wifi-iot5 master-interface=$wifi5GhzInterface configuration.mode=ap configuration.ssid=$iotSsid security.authentication-types=wpa2-psk security.passphrase=$iotPassword datapath.client-isolation=yes disabled=no comment="IoT Wi-Fi 5 GHz"
+                /interface wifi add name=wifi-iot5 master-interface=$wifi5GhzInterface configuration.mode=ap configuration.ssid=$iotSsid configuration.hide-ssid=yes security.authentication-types=wpa2-psk security.passphrase=$iotPassword datapath.client-isolation=yes disabled=no comment="IoT Wi-Fi 5 GHz"
                 /interface bridge port add bridge=$bridgeName interface=wifi-iot5 pvid=$vlanIot ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="IoT Wi-Fi 5 GHz"
             }
         }
@@ -508,12 +544,15 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 # VLAN membership: окремий запис на кожний VLAN. Порти доступу з PVID
 # автоматично відображаються як untagged; CPU завжди tagged.
 # Trunk (якщо заданий) додається до tagged кожного VLAN.
-:local taggedIfaces $bridgeName
-:if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
-/interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanLan
-:if ($enableGuest = true) do={/interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest}
-:if ($enableIot = true) do={/interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot}
-/interface bridge set [find where name=$bridgeName] vlan-filtering=yes
+# У режимі без VLAN таблиця не створюється, а vlan-filtering лишається вимкненим.
+:if ($useVlan = true) do={
+    :local taggedIfaces $bridgeName
+    :if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
+    /interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanLan
+    :if ($enableGuest = true) do={/interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest}
+    :if ($enableIot = true) do={/interface bridge vlan add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot}
+    /interface bridge set [find where name=$bridgeName] vlan-filtering=yes
+}
 
 # =============================================================================
 # 7. WAN DHCP
@@ -526,9 +565,9 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 # 8. IP-АДРЕСИ ТА DHCP
 # =============================================================================
 
-/ip address add address=$ipLan interface=$vifLan comment="Шлюз LAN"
+/ip address add address=$ipLan interface=$lanIf comment="Шлюз LAN"
 /ip pool add name=pool-lan ranges=$poolLan
-/ip dhcp-server add name=dhcp-lan interface=$vifLan address-pool=pool-lan lease-time=$leaseLan disabled=no
+/ip dhcp-server add name=dhcp-lan interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no
 /ip dhcp-server network add address=$netLan gateway=$gwLan dns-server=$gwLan
 
 :if ($enableGuest = true) do={
@@ -552,7 +591,7 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 
 # mDNS-повторювач: Home бачить пристрої IoT (Chromecast, принтери).
 # Guest навмисно не включений. Властивість з'явилася в RouterOS 7.16.
-:local mdnsIfaces $vifLan
+:local mdnsIfaces $lanIf
 :if ($enableIot = true) do={:set mdnsIfaces ($mdnsIfaces . "," . $vifIot)}
 :if ($enableMdns = true) do={
     :if ($rosVersionNum >= 7016) do={

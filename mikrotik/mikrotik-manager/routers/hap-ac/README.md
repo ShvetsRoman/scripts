@@ -14,6 +14,8 @@ Wi-Fi, VLAN/trunk, WireGuard, гостьова та IoT-мережі.
 - Guest/IoT створюються на кожному ввімкненому діапазоні:
   2.4 GHz — `wlan1-guest`/`wlan1-iot`, 5 GHz — `wlan2-guest`/`wlan2-iot`
   (для нового драйвера — `wifi-guest`/`wifi-guest5` тощо).
+- SSID гостьової та IoT-мереж завжди приховані: legacy —
+  `hide-ssid=yes`, нові драйвери — `configuration.hide-ssid=yes`.
 - Ізоляція: legacy — `default-forwarding=no`, нові драйвери —
   `datapath.client-isolation=yes`.
 - WPS вимикається через `wpsMode` (`wps-mode=$wpsMode`); помилка версії
@@ -26,7 +28,13 @@ Wi-Fi, VLAN/trunk, WireGuard, гостьова та IoT-мережі.
 
 ## Trunk і VLAN
 
-- `lanPorts` (типово `ether2`–`ether4`) — access-порти VLAN 10.
+VLAN використовується лише тоді, коли ввімкнено Guest, IoT або задано
+`trunkPort`. Якщо `enableGuest=false`, `enableIot=false` і `trunkPort=""`,
+LAN працює як плоский міст: без `/interface vlan`, без bridge VLAN table
+і з `vlan-filtering=no`. IP-адреса та DHCP LAN тоді прив'язані до мосту
+`br-lan`.
+
+- `lanPorts` (типово `ether2`–`ether4`) — access-порти VLAN 10 (у режимі VLAN).
 - `trunkPort` (типово `ether5`) входить у bridge як
   `frame-types=admit-only-vlan-tagged` і додається до `tagged` VLAN 10/20/30.
 - Access-порти отримують `pvid` і
@@ -35,9 +43,10 @@ Wi-Fi, VLAN/trunk, WireGuard, гостьова та IoT-мережі.
 - `trunkPort` не може збігатися з `wanInterface` або елементом `lanPorts`;
   це перевіряють і `tools/validate-router.py`, і `config.rsc`.
 - MAC Winbox і neighbor discovery прив'язані до access-портів (`LAN-L2`),
-  тому через trunk керування йде за IP VLAN 10 (`vlan10-lan`).
+  тому в режимі VLAN через trunk керування йде за IP VLAN 10 (`vlan10-lan`).
 
-Порожній `trunkPort=""` вимикає trunk.
+Порожній `trunkPort=""` вимикає trunk. Якщо при цьому Guest та IoT вимкнені,
+VLAN не використовується взагалі.
 
 ## mDNS
 

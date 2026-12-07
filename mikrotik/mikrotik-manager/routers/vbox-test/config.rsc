@@ -12,6 +12,8 @@
 #   "198.51.100.10/32,203.0.113.20/32". Використовуйте власні реальні адреси.
 # - Автоматичні бекапи та нічний LED у цьому профілі відсутні.
 # - Trunk VLAN 10/20/30 — trunkPort (типово ether5); вимкнення: trunkPort "".
+# - VLAN для LAN потрібен лише за наявності Guest, IoT або trunk;
+#   інакше LAN працює як плоский міст без VLAN.
 # - mDNS між LAN та IoT — enableMdns (потребує RouterOS 7.16+).
 # - rosVersion задає цільову версію для available-from (7.20+) і mDNS.
 #
@@ -175,6 +177,12 @@
     :log warning "rosVersion=$rosVersion, пристрій працює на $rosActual — перевірте залежні від версії можливості"
 }
 
+# VLAN для LAN потрібен лише за наявності гостьової мережі, IoT або trunk.
+# Якщо все це вимкнено, LAN працює як плоский міст без VLAN.
+:local useVlan (($enableGuest = true) or ($enableIot = true) or ($trunkPort != ""))
+:local lanIf $bridgeName
+:if ($useVlan = true) do={:set lanIf $vifLan}
+
 # =============================================================================
 # 1. БАЗОВІ СИСТЕМНІ НАЛАШТУВАННЯ
 # =============================================================================
@@ -228,9 +236,17 @@
 /interface bridge port
 :foreach p in=$lanPorts do={
     :if ([:len [find where interface=$p]] = 0) do={
-        add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="LAN-порт"
+        :if ($useVlan = true) do={
+            add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="LAN-порт"
+        } else={
+            add bridge=$bridgeName interface=$p comment="LAN-порт"
+        }
     } else={
-        set [find where interface=$p] bridge=$bridgeName pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged
+        :if ($useVlan = true) do={
+            set [find where interface=$p] bridge=$bridgeName pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged
+        } else={
+            set [find where interface=$p] bridge=$bridgeName pvid=1
+        }
     }
 }
 # Trunk: лише теговані кадри; PVID не використовується, бо untagged
@@ -244,8 +260,10 @@
 }
 
 /interface vlan
-:if ([:len [find where name=$vifLan]] = 0) do={
-    add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"
+:if ($useVlan = true) do={
+    :if ([:len [find where name=$vifLan]] = 0) do={
+        add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"
+    }
 }
 :if ($enableGuest = true) do={
     :if ([:len [find where name=$vifGuest]] = 0) do={
@@ -261,30 +279,34 @@
 /interface bridge vlan
 # Trunk (якщо заданий) додається до tagged кожного VLAN. Порти доступу
 # з PVID відображаються як untagged автоматично; тут задаємо явно.
-:local taggedIfaces $bridgeName
-:if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
-:if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanLan]] = 0) do={
-    add bridge=$bridgeName tagged=$taggedIfaces untagged=$lanPorts vlan-ids=$vlanLan
+# У режимі без VLAN таблиця не створюється, а vlan-filtering вимикається.
+:if ($useVlan = true) do={
+    :local taggedIfaces $bridgeName
+    :if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
+    :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanLan]] = 0) do={
+        add bridge=$bridgeName tagged=$taggedIfaces untagged=$lanPorts vlan-ids=$vlanLan
+    } else={
+        set [find where bridge=$bridgeName and vlan-ids=$vlanLan] tagged=$taggedIfaces untagged=$lanPorts
+    }
+    :if ($enableGuest = true) do={
+        :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanGuest]] = 0) do={
+            add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest
+        } else={
+            set [find where bridge=$bridgeName and vlan-ids=$vlanGuest] tagged=$taggedIfaces
+        }
+    }
+    :if ($enableIot = true) do={
+        :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanIot]] = 0) do={
+            add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot
+        } else={
+            set [find where bridge=$bridgeName and vlan-ids=$vlanIot] tagged=$taggedIfaces
+        }
+    }
+    # Увімкнути VLAN filtering після налаштування bridge VLAN table.
+    /interface bridge set [find where name=$bridgeName] vlan-filtering=yes
 } else={
-    set [find where bridge=$bridgeName and vlan-ids=$vlanLan] tagged=$taggedIfaces untagged=$lanPorts
+    /interface bridge set [find where name=$bridgeName] vlan-filtering=no
 }
-:if ($enableGuest = true) do={
-    :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanGuest]] = 0) do={
-        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest
-    } else={
-        set [find where bridge=$bridgeName and vlan-ids=$vlanGuest] tagged=$taggedIfaces
-    }
-}
-:if ($enableIot = true) do={
-    :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanIot]] = 0) do={
-        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot
-    } else={
-        set [find where bridge=$bridgeName and vlan-ids=$vlanIot] tagged=$taggedIfaces
-    }
-}
-
-# Увімкнути VLAN filtering після налаштування bridge VLAN table.
-/interface bridge set [find where name=$bridgeName] vlan-filtering=yes
 
 # =============================================================================
 # 3а. СПИСКИ ІНТЕРФЕЙСІВ
@@ -296,7 +318,7 @@
 
 /interface list member
 :if ([:len [find where list="WAN" and interface=$wanInterface]] = 0) do={ add interface=$wanInterface list=WAN }
-:if ([:len [find where list="LAN" and interface=$vifLan]] = 0) do={ add interface=$vifLan list=LAN }
+:if ([:len [find where list="LAN" and interface=$lanIf]] = 0) do={ add interface=$lanIf list=LAN }
 
 :if ($enableGuest = true) do={
     /interface list
@@ -493,8 +515,8 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 # =============================================================================
 
 /ip address
-:if ([:len [find where interface=$vifLan and address=$ipLan]] = 0) do={
-    add address=$ipLan interface=$vifLan comment="Шлюз LAN"
+:if ([:len [find where interface=$lanIf and address=$ipLan]] = 0) do={
+    add address=$ipLan interface=$lanIf comment="Шлюз LAN"
 }
 
 /ip pool
@@ -502,9 +524,9 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 
 /ip dhcp-server
 :if ([:len [find where name="dhcp-lan"]] = 0) do={
-    add name=dhcp-lan interface=$vifLan address-pool=pool-lan lease-time=$leaseLan disabled=no comment="DHCP LAN"
+    add name=dhcp-lan interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no comment="DHCP LAN"
 } else={
-    set [find where name="dhcp-lan"] interface=$vifLan address-pool=pool-lan lease-time=$leaseLan disabled=no
+    set [find where name="dhcp-lan"] interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no
 }
 
 /ip dhcp-server network
@@ -544,7 +566,7 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 
 # mDNS-повторювач: Home бачить пристрої IoT (Chromecast, принтери).
 # Guest навмисно не включений. Властивість з'явилася в RouterOS 7.16.
-:local mdnsIfaces $vifLan
+:local mdnsIfaces $lanIf
 :if ($enableIot = true) do={:set mdnsIfaces ($mdnsIfaces . "," . $vifIot)}
 :if ($enableMdns = true) do={
     :if ($rosVersionNum >= 7016) do={
