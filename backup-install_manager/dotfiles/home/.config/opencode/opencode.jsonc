@@ -35,12 +35,7 @@
 
   // Не відстежувати важкі каталоги.
   "watcher": {
-    "ignore": [
-      "node_modules",
-      ".git",
-      "dist",
-      "build",
-    ],
+    "ignore": ["node_modules", ".git", "dist", "build"],
   },
 
   // Обмеження виводу інструментів (захист контексту від переповнення).
@@ -147,18 +142,15 @@
         "enabled": true,
         "keepFullOutput": true,
         "snip": false,
-        "systemBytes": 65536
-      }
-    }
+        "systemBytes": 65536,
+      },
+    },
   ],
   "mcp": {
     "solidcraft": {
-      "command": [
-        "/usr/bin/solidcraft-cli",
-        "mcp"
-      ],
-      "enabled": true,
-      "type": "local"
-    }
+      "command": ["/usr/bin/solidcraft-cli", "mcp"],
+      "type": "local",
+      "enabled": false,
+    },
   },
 }

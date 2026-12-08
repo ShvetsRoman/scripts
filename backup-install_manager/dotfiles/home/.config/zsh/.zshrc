@@ -58,29 +58,86 @@ unsetopt SHARE_HISTORY
 # 4. ДОПОВНЕННЯ
 # ============================================================
 
-# Системні функції доповнення Arch Linux (zsh-completions).
+# Системні функції доповнення Arch Linux (пакет zsh-completions).
+# Каталог ставимо першим у fpath, щоб його доповнення мали пріоритет
 fpath=(/usr/share/zsh/site-functions ${fpath:#/usr/share/zsh/site-functions})
 
-# compinit перевіряє права каталогів і сам оновлює дамп, коли
-# змінюється набір доповнень: нові команди після pacman -S
-# підхоплюються автоматично. Дамп у $ZSH_CACHE_DIR прискорює старт.
+# Модуль для меню вибору й кольорів у списку (menu select, list-colors)
+zmodload zsh/complist
+
+# compinit сам оновлює дамп, коли змінюється набір доповнень:
+# нові команди після pacman -S підхоплюються автоматично.
+# Дамп у $ZSH_CACHE_DIR прискорює старт оболонки
 autoload -Uz compinit
 compinit -d "$ZSH_CACHE_DIR/zcompdump"
 
-# Меню вибору варіанта (діє, коли Tab не перехоплено fzf — секція 7).
+# Кеш самих доповнень (швидше для apt/pacman/git тощо)
+zstyle ':completion:*' use-cache yes
+zstyle ':completion:*' cache-path "$ZSH_CACHE_DIR/zcompcache"
+
+# Показувати приховані файли (.config, .zshenv) лише в автодоповненні.
+# Не використовуйте `setopt GLOBDOTS`: воно діє на весь shell,
+# і `rm *` зачепило б приховані файли теж
+_comp_options+=(globdots)
+
+# Інтерактивне меню: Tab і стрілки рухають по списку, Enter підтверджує
 zstyle ':completion:*' menu select
 
-# Групи, підписи та повідомлення.
-zstyle ':completion:*' group-name ''
-zstyle ':completion:*:descriptions' format '%F{cyan}-- %d --%f'
-zstyle ':completion:*:messages' format '%F{yellow}%d%f'
-zstyle ':completion:*:warnings' format '%F{red}Немає відповідників: %d%f'
-zstyle ':completion:*' verbose yes
+# Shift+Tab: рух назад по меню
+bindkey -M menuselect '^[[Z' reverse-menu-complete
 
-# Без врахування регістру, потім часткове доповнення.
+# Правила пробуються по черзі, доки одне не дасть результат:
+#   1) 'm:{a-zA-Z}={A-Za-z}' — не розрізняти великі й малі літери
+#   2) 'r:|[._-]=** r:|=**'  — часткове доповнення: після . _ -
+#                              або з будь-якого місця (dw → download.txt)
 zstyle ':completion:*' matcher-list \
     'm:{a-zA-Z}={A-Za-z}' \
     'r:|[._-]=** r:|=**'
+
+# Розкладати результати за групами (каталоги, файли, опції тощо).
+# Без цього каталоги і файли потрапляють в один спільний список
+zstyle ':completion:*' group-name ''
+
+# Заголовок кожної групи, наприклад: -- directory --
+# Щоб блоки йшли без заголовків, закоментуйте цей рядок
+zstyle ':completion:*:descriptions' format '%F{cyan}-- %d --%f'
+
+# Інформаційні повідомлення (жовтим)
+zstyle ':completion:*:messages' format '%F{yellow}%d%f'
+
+# Коли нічого не знайдено (червоним)
+zstyle ':completion:*:warnings' format '%F{red}Немає відповідників: %d%f'
+
+# Показувати пояснення біля варіантів, де вони є (опції команд)
+zstyle ':completion:*' verbose yes
+
+# Кольори файлів як у ls: беруться зі змінної LS_COLORS
+zstyle ':completion:*' list-colors ${(s.:.)LS_COLORS}
+
+# Спершу блок каталогів, нижче блок файлів
+zstyle ':completion:*' list-dirs-first true
+
+# Усередині кожного блоку сортувати за назвою
+zstyle ':completion:*' file-sort name
+
+# Показувати `..` (батьківський каталог), але не `.`
+zstyle ':completion:*' special-dirs ..
+
+# Опції команд (--help, -v) лишати в порядку з довідки, не за алфавітом
+zstyle ':completion:complete:*:options' sort false
+
+# Порядок усередині блоку: крапка, цифри, літери, без урахування регістру.
+# +x означає «не експортувати»: змінна діє лише в цій оболонці
+# і не змінює поведінку ls, sort та інших програм.
+# Локаль має бути згенерована: locale -a | grep en_US
+typeset +x LC_COLLATE=en_US.UTF-8
+
+# kill <Tab>: список процесів із кольорами
+zstyle ':completion:*:*:kill:*:processes' list-colors '=(#b) #([0-9]#)*=0=01;31'
+zstyle ':completion:*:*:kill:*' menu yes select
+
+# Не пропонувати файли, які вже вказані в команді (cp a b <Tab>)
+zstyle ':completion:*:(cp|mv|rm|diff):*' ignore-line other
 
 # ============================================================
 # 5. АЛІАСИ
@@ -125,6 +182,12 @@ bindkey -M emacs '\e\e' sudo-command-line
 # 7. ІНТЕГРАЦІЇ (fzf / zoxide / starship)
 # Завантажуємо лише за наявності програми.
 # ============================================================
+
+# Neovim completion
+if (($+commands[nvim])); then
+    autoload -Uz _vim
+    compdef _vim nvim
+fi
 
 if (($+commands[fzf])); then
     eval "$(fzf --zsh)"
