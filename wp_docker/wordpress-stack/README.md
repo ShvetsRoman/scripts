@@ -20,6 +20,24 @@ cp configs/sites/templates.conf configs/sites/my-site.conf
 
 Використовується `LAN_DOMAIN` з конфігу (типово `wp.home.arpa`); налаштуйте локальний DNS або hosts-файл клієнтів. Nginx публікує HTTP на порту 80. Якщо порт 80 зайнятий, інсталятор автоматично обере вільний порт із діапазону 8080–8099; явно задати інший порт можна через `--nginx-port 8088` (відкриватиметься `http://wp.home.arpa:8088`). Порт зберігається у конфігурації при повторному запуску. Для нового сайта підмережа frontend обирається автоматично; за потреби її можна зафіксувати через `--frontend-subnet 172.29.50.0/24`.
 
+#### Кілька LAN-сайтів
+
+Кожен LAN-сайт — окремий стек зі своєю базою даних, каталогом і контейнерами; спільного proxy в LAN-режимі немає. Порт 80 на хості може займати лише один сайт, тому решті призначайте вільні порти 8080–8099. Приклад трьох сайтів:
+
+| Сайт | `PROJECT_NAME` | `LAN_DOMAIN` | `NGINX_HOST_PORT` | `FRONTEND_SUBNET` | Каталог |
+|---|---|---|---|---|---|
+| blog | `wp-blog` | `blog.wp.home.arpa` | `80` | `172.29.51.0/24` | `~/sites/blog` |
+| shop | `wp-shop` | `shop.wp.home.arpa` | `8080` | `172.29.52.0/24` | `~/sites/shop` |
+| landing | `wp-landing` | `landing.wp.home.arpa` | `8081` | `172.29.53.0/24` | `~/sites/landing` |
+
+Порти краще задавати явно в конфігах. Автовибір 8080–8099 спрацьовує лише тоді, коли порт 80 уже зайнятий у момент генерації: якщо згенерувати всі сайти з `--no-start`, вони можуть отримати однаковий порт 80 і впасти з `address already in use` під час `make up`. У кожного сайту мають бути унікальними `PROJECT_NAME`, `INSTALL_DIR` і `FRONTEND_SUBNET`.
+
+`LAN_DOMAIN` може бути різним або однаковим для всіх сайтів; якщо порт не 80, він входить у `SITE_URL`. Імена мають розв'язуватися на сервері (для `make healthcheck`) і на клієнтах — локальним DNS або файлом `hosts`:
+
+```text
+192.168.1.50  blog.wp.home.arpa shop.wp.home.arpa landing.wp.home.arpa
+```
+
 ### Internet із власним Traefik
 
 ```bash
@@ -78,7 +96,7 @@ configs/
 cp configs/sites/templates.conf configs/sites/blog.conf
 
 # У configs/sites/blog.conf змініть:
-# PROJECT_NAME=blog
+# PROJECT_NAME=wp-blog
 # LAN_DOMAIN=blog.home.arpa
 # PUBLIC_DOMAIN=blog.example.com
 # ADMIN_EMAIL=you@example.com
@@ -93,7 +111,72 @@ cd ~/blog
 make up
 ```
 
-### 2. Internet із власним Traefik
+### 2. Кілька LAN-сайтів (три сайти)
+
+```bash
+cp configs/sites/templates.conf configs/sites/blog.conf
+cp configs/sites/templates.conf configs/sites/shop.conf
+cp configs/sites/templates.conf configs/sites/landing.conf
+```
+
+У кожному конфігу задайте власні значення (решта ключів лишається з шаблону):
+
+```bash
+# configs/sites/blog.conf
+INSTALL_DIR=~/sites/blog
+PROJECT_NAME=wp-blog
+LAN_DOMAIN=blog.wp.home.arpa
+NGINX_HOST_PORT=80
+FRONTEND_SUBNET=172.29.51.0/24
+
+# configs/sites/shop.conf
+INSTALL_DIR=~/sites/shop
+PROJECT_NAME=wp-shop
+LAN_DOMAIN=shop.wp.home.arpa
+NGINX_HOST_PORT=8080
+FRONTEND_SUBNET=172.29.52.0/24
+
+# configs/sites/landing.conf
+INSTALL_DIR=~/sites/landing
+PROJECT_NAME=wp-landing
+LAN_DOMAIN=landing.wp.home.arpa
+NGINX_HOST_PORT=8081
+FRONTEND_SUBNET=172.29.53.0/24
+```
+
+Також задайте `ADMIN_EMAIL` (значення з шаблону — заглушка `admin@example.com`) і, за бажанням, `SITE_TITLE`.
+
+`ENABLE_HSTS=false` має лишатися вимкненим: у LAN-режимі HSTS заборонений. Запускайте сайти послідовно, щоб перший зайняв порт 80, а наступні — свої явно задані порти:
+
+```bash
+./wordpress-stack.sh --mode lan --site blog
+./wordpress-stack.sh --mode lan --site shop
+./wordpress-stack.sh --mode lan --site landing
+```
+
+Кожен запуск створює свій каталог, піднімає стек і виконує початкове встановлення WordPress. Пароль адміністратора генерується окремо для кожного сайту й зберігається у його `.env`.
+
+Перед перевіркою додайте всі три імена в локальний DNS або `/etc/hosts` на сервері й клієнтах, інакше `curl` і `make healthcheck` не розв'яжуть адресу.
+
+Перевірка:
+
+```bash
+curl -I http://blog.wp.home.arpa
+curl -I http://shop.wp.home.arpa:8080
+curl -I http://landing.wp.home.arpa:8081
+
+cd ~/sites/blog && make healthcheck
+cd ~/sites/shop && make healthcheck
+docker compose ls          # проєкти wp-blog, wp-shop, wp-landing
+```
+
+Порт можна задати й без редагування конфігу; значення збережеться в `.env`:
+
+```bash
+./wordpress-stack.sh --mode lan --site shop --nginx-port 8080
+```
+
+### 3. Internet із власним Traefik
 
 ```bash
 # Домен має вже вказувати A-записом на цей сервер.
@@ -110,7 +193,7 @@ curl -I https://blog.example.com
 cd ~/blog && make status
 ```
 
-### 3. Кілька сайтів через центральний Traefik
+### 4. Кілька сайтів через центральний Traefik
 
 ```bash
 # 1. Один спільний proxy на весь хост.
@@ -127,7 +210,7 @@ curl -I https://blog.example.com
 curl -I https://shop.example.com
 ```
 
-### 4. Перемикання варіанта наявного сайта
+### 5. Перемикання варіанта наявного сайта
 
 ```bash
 # LAN → Internet із власним Traefik. Без --force буде помилка.
@@ -143,7 +226,7 @@ curl -I https://shop.example.com
 grep -E 'DEPLOY_MODE|DEPLOY_VARIANT|SITE_DOMAIN' ~/blog/.env
 ```
 
-### 5. Перекриття окремих значень без редагування конфігу
+### 6. Перекриття окремих значень без редагування конфігу
 
 ```bash
 # Інший LAN-порт лише для цього запуску.
@@ -157,7 +240,7 @@ printf '%s\n' 'довгий-надійний-пароль' |
   ./wordpress-stack.sh --mode lan --site blog --wp-password-stdin
 ```
 
-### 6. Додаткові сервіси
+### 7. Додаткові сервіси
 
 ```bash
 # Redis object cache.
@@ -170,7 +253,7 @@ printf '%s\n' 'довгий-надійний-пароль' |
 ./wordpress-stack.sh --mode internet --site blog --enable-fail2ban
 ```
 
-### 7. Що робити після помилки
+### 8. Що робити після помилки
 
 ```bash
 # Перевірити, який варіант уже збережено.
@@ -193,6 +276,8 @@ cd ~/blog && make config
 | `ENABLE_HSTS можна вмикати лише в Internet` | HSTS у LAN | вимкніть HSTS або запустіть `--mode internet` |
 | `Docker-мережу wp_proxy не знайдено` | немає central proxy | спочатку `--init-proxy` |
 | `У каталозі вже є central proxy` | повторний `--init-proxy` | додайте `--force` або інший `--dir` |
+| `address already in use` для порту 80 | кілька LAN-сайтів отримали однаковий `NGINX_HOST_PORT`, наприклад після генерації з `--no-start` | задайте різні `NGINX_HOST_PORT` і повторіть `make config` / `make up` |
+| `Сайт не відповідає за адресою ...` у `make healthcheck` | LAN-ім'я не розв'язується на хості | додайте запис у `/etc/hosts` або локальний DNS |
 | `--central-proxy` без Internet | неправильний режим | додайте `--mode internet` |
 | `--no-traefik` | прапорець видалено | використовуйте `--central-proxy` |
 
@@ -208,7 +293,7 @@ cd ~/blog && make config
 
 ```text
 [INFO] Режим: internet; варіант: internet-own-traefik; домен: blog.example.com
-[INFO] TLS: власний Traefik сайту (мережа blog_frontend)
+[INFO] TLS: власний Traefik сайту (мережа wp-blog_frontend)
 [INFO] HSTS: false; secure cookie: 1
 [INFO] Файли створено в /home/user/blog; контейнери не запускалися
 ```
