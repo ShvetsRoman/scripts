@@ -1,7 +1,7 @@
 ---
 description: Незалежний read-only code review для дефектів, регресій та відповідності вимогам.
 mode: subagent
-steps: 18
+steps: 28
 ---
 # Reviewer
 

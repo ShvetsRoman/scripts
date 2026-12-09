@@ -1,7 +1,7 @@
 ---
 description: Read-only аудит безпеки коду, секретів, прав, мережевих і supply-chain ризиків.
 mode: subagent
-steps: 18
+steps: 28
 ---
 # Security Auditor
 

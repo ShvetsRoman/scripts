@@ -2,6 +2,12 @@
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "orchestrator",
   "share": "disabled",
+  "shell": "/bin/zsh",
+  "update": "notify",
+  "snapshots": true,
+  "watcher": {
+    "ignore": ["node_modules", ".git", "dist", "build"]
+  },
   "policies": [
     {
       "action": "websearch.use",
@@ -9,7 +15,6 @@
       "effect": "deny"
     }
   ],
-  "skills": [],
   "permissions": [
     {
       "action": "external_directory",
@@ -39,6 +44,76 @@
     {
       "action": "read",
       "resource": "*/service.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.pem",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.key",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.p12",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.secret",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.netrc",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*auth.json",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*credentials*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*id_rsa*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*id_ed25519*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*id_ecdsa*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*id_dsa*",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.pfx",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*.jks",
+      "effect": "deny"
+    },
+    {
+      "action": "read",
+      "resource": "*npmrc*",
       "effect": "deny"
     },
     {
@@ -73,6 +148,61 @@
     },
     {
       "action": "shell",
+      "resource": "git status",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git status --short",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git status --porcelain",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff --stat",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git diff --cached",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git log",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git log --oneline",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "pwd",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "ls *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "stat *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
       "resource": "sudo *",
       "effect": "ask"
     },
@@ -84,6 +214,16 @@
     {
       "action": "shell",
       "resource": "git push *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git -C * push *",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git -c * push *",
       "effect": "deny"
     },
     {
@@ -104,9 +244,6 @@
   ],
   "agents": {
     "orchestrator": {
-      "description": "Головний українськомовний агент: аналізує завдання, вибирає Skills, планує зміни та контрольовано делегує перевірки.",
-      "mode": "primary",
-      "steps": 30,
       "permissions": [
         {
           "action": "subagent",
@@ -132,43 +269,10 @@
           "action": "subagent",
           "resource": "security-auditor",
           "effect": "allow"
-        },
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "ask"
-        },
-        {
-          "action": "edit",
-          "resource": "*.git/*",
-          "effect": "deny"
-        },
-        {
-          "action": "edit",
-          "resource": "*node_modules/*",
-          "effect": "deny"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "ask"
-        },
-        {
-          "action": "shell",
-          "resource": "git push *",
-          "effect": "deny"
-        },
-        {
-          "action": "skill",
-          "resource": "*",
-          "effect": "allow"
         }
       ]
     },
     "explore": {
-      "description": "Досліджує структуру, залежності та код без внесення змін.",
-      "mode": "subagent",
-      "steps": 16,
       "permissions": [
         {
           "action": "edit",
@@ -179,28 +283,10 @@
           "action": "shell",
           "resource": "*",
           "effect": "deny"
-        },
-        {
-          "action": "glob",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "grep",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "*",
-          "effect": "allow"
         }
       ]
     },
     "reviewer": {
-      "description": "Незалежно перевіряє diff на дефекти, регресії, стиль та відповідність вимогам; нічого не змінює.",
-      "mode": "subagent",
-      "steps": 18,
       "permissions": [
         {
           "action": "edit",
@@ -213,63 +299,22 @@
           "effect": "deny"
         },
         {
-          "action": "glob",
+          "action": "webfetch",
           "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "grep",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "*",
-          "effect": "allow"
+          "effect": "deny"
         }
       ]
     },
     "tester": {
-      "description": "Визначає і запускає доречні тести після погодження команд; не змінює код і не виправляє тести.",
-      "mode": "subagent",
-      "steps": 20,
       "permissions": [
         {
           "action": "edit",
           "resource": "*",
           "effect": "deny"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "ask"
-        },
-        {
-          "action": "shell",
-          "resource": "git push *",
-          "effect": "deny"
-        },
-        {
-          "action": "glob",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "grep",
-          "resource": "*",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "*",
-          "effect": "allow"
         }
       ]
     },
     "security-auditor": {
-      "description": "Аудитує секрети, небезпечні операції, права доступу, мережеві ризики та supply-chain без змін.",
-      "mode": "subagent",
-      "steps": 18,
       "permissions": [
         {
           "action": "edit",
@@ -282,18 +327,27 @@
           "effect": "deny"
         },
         {
-          "action": "glob",
+          "action": "webfetch",
           "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "plan": {
+      "permissions": [
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/plan/*",
           "effect": "allow"
         },
         {
-          "action": "grep",
+          "action": "edit",
           "resource": "*",
-          "effect": "allow"
+          "effect": "deny"
         },
         {
-          "action": "skill",
-          "resource": "*",
+          "action": "edit",
+          "resource": "~/.opencode/plan/*",
           "effect": "allow"
         }
       ]
