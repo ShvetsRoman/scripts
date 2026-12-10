@@ -48,4 +48,4 @@
 --paging=auto
 
 # Less: збереження кольорів ANSI.
---pager="less -R"
+# --pager="less -R"
