@@ -91,6 +91,16 @@ MikroTik Cloud DDNS не обходить CGNAT: для вхідного WireGua
 `routerWinboxPort` — порт Winbox (типово 8291). Після зміни порту додайте
 його до `bfPorts`, інакше bruteforce-захист лишиться на старому.
 
+## Сумісність RouterOS
+
+- `available-from` у `/ip service` з'явився в RouterOS 7.24; до того поле
+  називалося `address` і тепер є застарілим.
+- На 7.24+ застаріле ключове слово дає deprecation warning навіть у
+  невиконуваній гілці, тому старий варіант виконується через `:execute`.
+- `/ip cloud` `ddns-enabled` на 7.24+ — enum `auto | yes` («вимкнено» =
+  `auto` без Back To Home), до 7.24 — bool; значення теж підставляється
+  через `:execute`, щоб файл лишався синтаксично валідним для обох версій.
+
 ## Порядок застосування
 
 Firewall, NAT і обмеження служб стоять **до** Wi-Fi та WAN-клієнта.

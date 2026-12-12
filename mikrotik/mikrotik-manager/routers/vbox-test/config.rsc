@@ -15,7 +15,7 @@
 # - VLAN для LAN потрібен лише за наявності Guest, IoT або trunk;
 #   інакше LAN працює як плоский міст без VLAN.
 # - mDNS між LAN та IoT — enableMdns (потребує RouterOS 7.16+).
-# - rosVersion задає цільову версію для available-from (7.20+) і mDNS.
+# - rosVersion задає цільову версію для available-from (7.24+) і mDNS.
 #
 # ПЕРШЕ ПІДКЛЮЧЕННЯ:
 # Якщо CHR ще має заводську адресу, тимчасово встановіть routerHost=192.168.88.1.
@@ -73,7 +73,7 @@
 # --- Версія RouterOS ---
 
 # Цільова версія у форматі major.minor. Від неї залежать необов'язкові
-# можливості: mDNS (7.16+), available-from (7.20+).
+# можливості: mDNS (7.16+), available-from (7.24+).
 :global rosVersion "7.20"
 # Обчислюється в 0а як major*1000+minor (7.20 -> 7020); не редагувати.
 :global rosVersionNum 0
@@ -434,40 +434,30 @@ set api disabled=yes
 :do { set api-ssl disabled=yes } on-error={}
 :do { set btest-server disabled=yes } on-error={}
 
-# available-from з'явився в RouterOS 7.20; на старших версіях
-# використовується застарілий псевдонім address (те саме поле).
-# Списки джерел: LAN завжди; wgNet — лише коли WireGuard створюється та
-# відповідний тумблер дозволяє доступ через тунель. Довірені WAN-адреси
-# додаються для відповідної служби; firewall також має окремі allow-правила.
+# available-from з'явився в RouterOS 7.24 (до того поле називалося address
+# і тепер є застарілим псевдонімом). Списки джерел: LAN завжди; wgNet —
+# лише коли WireGuard створюється та відповідний тумблер дозволяє доступ
+# через тунель. Довірені WAN-адреси додаються для відповідної служби;
+# firewall також має окремі allow-правила.
 :local sshNets $netLan
 :local winboxNets $netLan
 :if ($wgEndpointMode != "disabled") do={
     :if ($enableWgSsh = true) do={:set sshNets ($sshNets . "," . $wgNet)}
     :if ($enableWgWinbox = true) do={:set winboxNets ($winboxNets . "," . $wgNet)}
 }
-:if ($rosVersionNum >= 7020) do={
-    :if ($enableWanSsh = true) do={
-        /ip service set ssh port=$routerSshPort available-from=($sshNets . "," . $wanAdminAddresses)
-    } else={
-        /ip service set ssh port=$routerSshPort available-from=$sshNets
-    }
-    :if ($enableWanWinbox = true) do={
-        /ip service set winbox port=$routerWinboxPort available-from=($winboxNets . "," . $wanAdminAddresses)
-    } else={
-        /ip service set winbox port=$routerWinboxPort available-from=$winboxNets
-    }
-} else={
-    :log warning "rosVersion=$rosVersion: для /ip service використано address замість available-from"
-    :if ($enableWanSsh = true) do={
-        /ip service set ssh port=$routerSshPort address=($sshNets . "," . $wanAdminAddresses)
-    } else={
-        /ip service set ssh port=$routerSshPort address=$sshNets
-    }
-    :if ($enableWanWinbox = true) do={
-        /ip service set winbox port=$routerWinboxPort address=($winboxNets . "," . $wanAdminAddresses)
-    } else={
-        /ip service set winbox port=$routerWinboxPort address=$winboxNets
-    }
+:if ($enableWanSsh = true) do={:set sshNets ($sshNets . "," . $wanAdminAddresses)}
+:if ($enableWanWinbox = true) do={:set winboxNets ($winboxNets . "," . $wanAdminAddresses)}
+
+# Старе ім'я address виконується через :execute: RouterOS перевіряє
+# синтаксис усього скрипта, тому застаріле ключове слово в тексті дає
+# deprecation warning навіть у невиконуваній гілці 7.24+.
+:do {
+    /ip service set ssh port=$routerSshPort available-from=$sshNets
+    /ip service set winbox port=$routerWinboxPort available-from=$winboxNets
+} on-error={
+    :log warning "available-from не підтримано (потрібен RouterOS 7.24+); використано address"
+    :execute ("/ip service set ssh port=" . $routerSshPort . " address=" . $sshNets)
+    :execute ("/ip service set winbox port=" . $routerWinboxPort . " address=" . $winboxNets)
 }
 
 /ip ssh set strong-crypto=yes
@@ -550,8 +540,18 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
     :if ($wgEndpointMode = "mikrotik-ddns") do={
         /ip cloud set ddns-enabled=yes update-time=yes
     }
+    # 7.24+: ddns-enabled — enum (auto|yes), де «вимкнено» = auto без
+    # Back To Home. До 7.24 поле було bool. Значення підставляємо через
+    # :execute, бо некоректне для поточної версії значення — помилка
+    # синтаксису навіть у невиконуваній гілці.
     :if ($wgEndpointMode = "ip") do={
-        /ip cloud set ddns-enabled=no
+        :local ddnsOff "no"
+        :if ($rosVersionNum >= 7024) do={:set ddnsOff "auto"}
+        :do {
+            :execute ("/ip cloud set ddns-enabled=" . $ddnsOff)
+        } on-error={
+            :log warning "не вдалося вимкнути DDNS для wgEndpointMode=ip"
+        }
     }
 }
 

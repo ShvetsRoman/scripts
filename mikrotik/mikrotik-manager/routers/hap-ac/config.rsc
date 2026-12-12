@@ -58,7 +58,7 @@
 :global enableIPv6 false
 
 # Цільова версія RouterOS у форматі major.minor. Від неї залежать
-# необов'язкові можливості: mDNS (7.16+), available-from (7.20+).
+# необов'язкові можливості: mDNS (7.16+), available-from (7.24+).
 :global rosVersion "7.20"
 # Обчислюється в 0а як major*1000+minor (7.20 -> 7020); не редагувати.
 :global rosVersionNum 0
@@ -378,27 +378,29 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 /ip service set api disabled=yes
 /ip service set www-ssl disabled=yes
 /ip service set api-ssl disabled=yes
-# available-from з'явився в RouterOS 7.20; на старших версіях
-# використовується застарілий псевдонім address (те саме поле).
-# Списки джерел: LAN завжди; wgNet — лише коли WireGuard створюється та
-# відповідний тумблер дозволяє доступ через тунель.
+# available-from з'явився в RouterOS 7.24 (до того поле називалося address
+# і тепер є застарілим псевдонімом). Списки джерел: LAN завжди; wgNet —
+# лише коли WireGuard створюється та відповідний тумблер дозволяє доступ
+# через тунель; довірені WAN-адреси — для відповідної служби.
 :local sshNets $netLan
 :local winboxNets $netLan
 :if ($wgEndpointMode != "disabled") do={
     :if ($enableWgSsh = true) do={:set sshNets ($sshNets . "," . $wgNet)}
     :if ($enableWgWinbox = true) do={:set winboxNets ($winboxNets . "," . $wgNet)}
 }
-:if ($rosVersionNum >= 7020) do={
+:if ($enableWanSsh = true) do={:set sshNets ($sshNets . "," . $wanAdminAddresses)}
+:if ($enableWanWinbox = true) do={:set winboxNets ($winboxNets . "," . $wanAdminAddresses)}
+
+# Старе ім'я address виконується через :execute: RouterOS перевіряє
+# синтаксис усього скрипта, тому застаріле ключове слово в тексті дає
+# deprecation warning навіть у невиконуваній гілці 7.24+.
+:do {
     /ip service set ssh port=$routerSshPort available-from=$sshNets
     /ip service set winbox port=$routerWinboxPort available-from=$winboxNets
-    :if ($enableWanSsh = true) do={/ip service set ssh available-from=($sshNets . "," . $wanAdminAddresses)}
-    :if ($enableWanWinbox = true) do={/ip service set winbox available-from=($winboxNets . "," . $wanAdminAddresses)}
-} else={
-    :log warning "rosVersion=$rosVersion: для /ip service використано address замість available-from"
-    /ip service set ssh port=$routerSshPort address=$sshNets
-    /ip service set winbox port=$routerWinboxPort address=$winboxNets
-    :if ($enableWanSsh = true) do={/ip service set ssh address=($sshNets . "," . $wanAdminAddresses)}
-    :if ($enableWanWinbox = true) do={/ip service set winbox address=($winboxNets . "," . $wanAdminAddresses)}
+} on-error={
+    :log warning "available-from не підтримано (потрібен RouterOS 7.24+); використано address"
+    :execute ("/ip service set ssh port=" . $routerSshPort . " address=" . $sshNets)
+    :execute ("/ip service set winbox port=" . $routerWinboxPort . " address=" . $winboxNets)
 }
 /ip ssh set strong-crypto=yes
 /tool bandwidth-server set enabled=no
@@ -627,7 +629,19 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
     /interface wireguard peers add interface=wg-vpn public-key=$wgPeerKey allowed-address=$wgPeerAddr comment="Клієнт WireGuard №1"
     /interface list member add list=LAN interface=wg-vpn
     :if ($wgEndpointMode = "mikrotik-ddns") do={/ip cloud set ddns-enabled=yes}
-    :if ($wgEndpointMode = "ip") do={/ip cloud set ddns-enabled=no}
+    # 7.24+: ddns-enabled — enum (auto|yes), де «вимкнено» = auto без
+    # Back To Home. До 7.24 поле було bool. Значення підставляємо через
+    # :execute, бо некоректне для поточної версії значення — помилка
+    # синтаксису навіть у невиконуваній гілці.
+    :if ($wgEndpointMode = "ip") do={
+        :local ddnsOff "no"
+        :if ($rosVersionNum >= 7024) do={:set ddnsOff "auto"}
+        :do {
+            :execute ("/ip cloud set ddns-enabled=" . $ddnsOff)
+        } on-error={
+            :log warning "не вдалося вимкнути DDNS для wgEndpointMode=ip"
+        }
+    }
 }
 
 # Endpoint для клієнтського WireGuard-профілю:
