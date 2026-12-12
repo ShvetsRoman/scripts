@@ -120,7 +120,7 @@
 :global iotPassword "ЗАМІНІТЬ_ПАРОЛЬ_IOT"
 
 # WireGuard: ip | mikrotik-ddns | disabled
-:global wgEndpointMode "mikrotik-ddns"
+:global wgEndpointMode "disabled"
 :global wgEndpointIp ""
 :global wgPort 13231
 :global wgAddr "10.10.100.1/24"
