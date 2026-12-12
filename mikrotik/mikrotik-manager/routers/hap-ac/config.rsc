@@ -59,7 +59,7 @@
 
 # Цільова версія RouterOS у форматі major.minor. Від неї залежать
 # необов'язкові можливості: mDNS (7.16+), available-from (7.24+).
-:global rosVersion "7.20"
+:global rosVersion "7.25"
 # Обчислюється в 0а як major*1000+minor (7.20 -> 7020); не редагувати.
 :global rosVersionNum 0
 # Значення wps-mode для legacy-драйвера. "disabled" вимикає WPS.
