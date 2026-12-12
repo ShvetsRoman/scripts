@@ -335,19 +335,25 @@ add interface=$lanIf list=LAN
 }
 
 /ip firewall filter
-# Bruteforce: правила застосовуються лише до WAN і розміщені перед established.
+# Bruteforce: лише нові TCP-з'єднання (SYN без ACK) з WAN на адміністративні
+# порти, тому повторні пакети встановлених з'єднань стадії не освіжають.
+# Правила розміщені у порядку stage2 -> blacklist, stage1 -> stage2,
+# нове джерело -> stage1. add-src-to-address-list є passthrough, але
+# попередню стадію поточний пакет уже пройшов, тому подвійного
+# спрацювання на одному пакеті немає. Умова !bf_stage1 не дає
+# першій стадії продовжувати таймаут при повторних SYN.
 :if ($enableBruteforce = true) do={
     add chain=input action=drop protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist \
         in-interface-list=WAN comment="BF: drop з чорного списку"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        src-address-list=bf_stage2 in-interface-list=WAN address-list=bf_blacklist \
+    add chain=input action=add-src-to-address-list connection-state=new protocol=tcp tcp-flags=syn,!ack \
+        dst-port=$bfPorts src-address-list=bf_stage2 in-interface-list=WAN address-list=bf_blacklist \
         address-list-timeout=$bfBlacklistTime comment="BF: stage2 -> blacklist"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        src-address-list=bf_stage1 in-interface-list=WAN address-list=bf_stage2 \
+    add chain=input action=add-src-to-address-list connection-state=new protocol=tcp tcp-flags=syn,!ack \
+        dst-port=$bfPorts src-address-list=bf_stage1 in-interface-list=WAN address-list=bf_stage2 \
         address-list-timeout=$bfStageTimeout comment="BF: stage1 -> stage2"
-    add chain=input action=add-src-to-address-list protocol=tcp dst-port=$bfPorts \
-        in-interface-list=WAN address-list=bf_stage1 address-list-timeout=$bfStageTimeout \
-        comment="BF: перший пакет -> stage1"
+    add chain=input action=add-src-to-address-list connection-state=new protocol=tcp tcp-flags=syn,!ack \
+        dst-port=$bfPorts src-address-list=!bf_stage1 in-interface-list=WAN address-list=bf_stage1 \
+        address-list-timeout=$bfStageTimeout comment="BF: перша спроба"
 }
 
 add chain=input action=accept connection-state=established,related comment="Input: established,related"
