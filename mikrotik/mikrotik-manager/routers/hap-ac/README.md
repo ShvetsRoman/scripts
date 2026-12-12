@@ -57,6 +57,19 @@ UDP 5353 з IoT.
 Властивість потребує RouterOS 7.16+. Блок обгорнутий у `:do/on-error`, тому
 старіша версія лише пише попередження.
 
+## QoS Guest
+
+`enableGuestLimit=true` створює `/queue simple name=limit-guest` для
+`netGuest` з `max-limit=guestLimitUpload/guestLimitDownload`. Швидкість
+задається у форматі RouterOS (`512k`, `10M`, `1G`) і означає біти за секунду.
+
+- Ліміт агрегатний на всю гостьову мережу; `PCQ` справедливо ділить смугу
+  між клієнтами.
+- Черга створюється лише при `enableGuest=true`; при вимкненому Guest
+  параметр ігнорується.
+- Профіль неідемпотентний: для зміни швидкості або вимкнення ліміту потрібен
+  `setup.sh --reset`.
+
 ## WireGuard
 
 `wgEndpointMode`:

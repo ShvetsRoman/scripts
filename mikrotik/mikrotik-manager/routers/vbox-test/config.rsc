@@ -25,9 +25,9 @@
 # Після переходу на нову адресу: ip addr replace 192.168.10.2/24 dev vboxnet0
 #
 # ЗАСТОСУВАННЯ:
-# ./setup.sh --name vbox-test
 # ./setup.sh --name vbox-test --reset
-# ВРУЧНУ: /import file-name=config.rsc
+# Профіль неідемпотентний: без --reset файл лише копіюється, а ручний
+# /import на налаштованому роутері створить дублікати або завершиться помилкою.
 #
 # ВАЖЛИВО: setup.sh читає початкові :global. Не додавайте коментарі в кінець
 # рядків :global, які він має розібрати.
@@ -60,6 +60,13 @@
 # --- Мережеві перемикачі ---
 :global enableGuest false
 :global enableIot false
+# QoS: обмеження швидкості гостьової мережі.
+# Діє лише коли enableGuest=true. У цьому профілі Guest вимкнений,
+# тому ліміт неактивний, доки enableGuest не стане true.
+# Пам’ятати: 10M — це 10 Мбіт/с, а не 10 МБ/с.
+:global enableGuestLimit true
+:global guestLimitUpload "10M"
+:global guestLimitDownload "10M"
 # IPv6: вимкнений за замовчуванням (протокол відключається на рівні стеку).
 :global enableIPv6 false
 
@@ -138,6 +145,8 @@
 
 :if (($enableGuest != true) and ($enableGuest != false)) do={:error "enableGuest має бути true або false"}
 :if (($enableIot != true) and ($enableIot != false)) do={:error "enableIot має бути true або false"}
+:if (($enableGuestLimit != true) and ($enableGuestLimit != false)) do={:error "enableGuestLimit має бути true або false"}
+:if (($enableGuestLimit = true) and (($guestLimitUpload = "") or ($guestLimitDownload = ""))) do={:error "Для enableGuestLimit=true задайте guestLimitUpload і guestLimitDownload"}
 :if (($enableIPv6 != true) and ($enableIPv6 != false)) do={:error "enableIPv6 має бути true або false"}
 :if (($enableWifi2Ghz != true) and ($enableWifi2Ghz != false)) do={:error "enableWifi2Ghz має бути true або false"}
 :if (($enableWifi5Ghz != true) and ($enableWifi5Ghz != false)) do={:error "enableWifi5Ghz має бути true або false"}
@@ -212,7 +221,8 @@
 # =============================================================================
 
 # routerUser (SSH-доступ setup.sh) і adminUser (створюється конфігурацією)
-# можуть відрізнятися. Повторний імпорт не повинен створювати дубль користувача.
+# можуть відрізнятися. Профіль застосовується через --reset; guard лише
+# не дає створити дубль користувача під час імпорту.
 :if ([:len [/user find where name=$adminUser]] = 0) do={
     /user add name=$adminUser group=full password=$adminPassword comment="Основний адміністратор"
 } else={
@@ -227,81 +237,46 @@
 # 3. ІНТЕРФЕЙСИ, BRIDGE ТА VLAN
 # =============================================================================
 
-/interface bridge
-:if ([:len [find where name=$bridgeName]] = 0) do={
-    add name=$bridgeName vlan-filtering=no protocol-mode=rstp comment="Основний міст LAN"
-} else={
-    set [find where name=$bridgeName] protocol-mode=rstp
-}
+/interface bridge add name=$bridgeName vlan-filtering=no protocol-mode=rstp comment="Основний міст LAN"
 
 /interface bridge port
 :foreach p in=$lanPorts do={
-    :if ([:len [find where interface=$p]] = 0) do={
-        :if ($useVlan = true) do={
-            add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="LAN-порт"
-        } else={
-            add bridge=$bridgeName interface=$p comment="LAN-порт"
-        }
+    :if ($useVlan = true) do={
+        add bridge=$bridgeName interface=$p pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged comment="LAN-порт"
     } else={
-        :if ($useVlan = true) do={
-            set [find where interface=$p] bridge=$bridgeName pvid=$vlanLan ingress-filtering=yes frame-types=admit-only-untagged-and-priority-tagged
-        } else={
-            set [find where interface=$p] bridge=$bridgeName pvid=1
-        }
+        add bridge=$bridgeName interface=$p comment="LAN-порт"
     }
 }
 # Trunk: лише теговані кадри; PVID не використовується, бо untagged
 # на trunk заборонено. VLAN 10/20/30 додаються в таблицю нижче.
 :if ($trunkPort != "") do={
-    :if ([:len [find where interface=$trunkPort]] = 0) do={
-        add bridge=$bridgeName interface=$trunkPort ingress-filtering=yes frame-types=admit-only-vlan-tagged comment="Trunk VLAN 10/20/30"
-    } else={
-        set [find where interface=$trunkPort] bridge=$bridgeName ingress-filtering=yes frame-types=admit-only-vlan-tagged
-    }
+    add bridge=$bridgeName interface=$trunkPort ingress-filtering=yes frame-types=admit-only-vlan-tagged comment="Trunk VLAN 10/20/30"
 }
 
 /interface vlan
 :if ($useVlan = true) do={
-    :if ([:len [find where name=$vifLan]] = 0) do={
-        add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"
-    }
+    add name=$vifLan vlan-id=$vlanLan interface=$bridgeName comment="Основна мережа"
 }
 :if ($enableGuest = true) do={
-    :if ([:len [find where name=$vifGuest]] = 0) do={
-        add name=$vifGuest vlan-id=$vlanGuest interface=$bridgeName comment="Гостьова мережа"
-    }
+    add name=$vifGuest vlan-id=$vlanGuest interface=$bridgeName comment="Гостьова мережа"
 }
 :if ($enableIot = true) do={
-    :if ([:len [find where name=$vifIot]] = 0) do={
-        add name=$vifIot vlan-id=$vlanIot interface=$bridgeName comment="Мережа IoT"
-    }
+    add name=$vifIot vlan-id=$vlanIot interface=$bridgeName comment="Мережа IoT"
 }
 
 /interface bridge vlan
 # Trunk (якщо заданий) додається до tagged кожного VLAN. Порти доступу
-# з PVID відображаються як untagged автоматично; тут задаємо явно.
+# з PVID відображаються як untagged автоматично; для LAN задаємо явно.
 # У режимі без VLAN таблиця не створюється, а vlan-filtering вимикається.
 :if ($useVlan = true) do={
     :local taggedIfaces $bridgeName
     :if ($trunkPort != "") do={:set taggedIfaces ($taggedIfaces . "," . $trunkPort)}
-    :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanLan]] = 0) do={
-        add bridge=$bridgeName tagged=$taggedIfaces untagged=$lanPorts vlan-ids=$vlanLan
-    } else={
-        set [find where bridge=$bridgeName and vlan-ids=$vlanLan] tagged=$taggedIfaces untagged=$lanPorts
-    }
+    add bridge=$bridgeName tagged=$taggedIfaces untagged=$lanPorts vlan-ids=$vlanLan
     :if ($enableGuest = true) do={
-        :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanGuest]] = 0) do={
-            add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest
-        } else={
-            set [find where bridge=$bridgeName and vlan-ids=$vlanGuest] tagged=$taggedIfaces
-        }
+        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanGuest
     }
     :if ($enableIot = true) do={
-        :if ([:len [find where bridge=$bridgeName and vlan-ids=$vlanIot]] = 0) do={
-            add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot
-        } else={
-            set [find where bridge=$bridgeName and vlan-ids=$vlanIot] tagged=$taggedIfaces
-        }
+        add bridge=$bridgeName tagged=$taggedIfaces vlan-ids=$vlanIot
     }
     # Увімкнути VLAN filtering після налаштування bridge VLAN table.
     /interface bridge set [find where name=$bridgeName] vlan-filtering=yes
@@ -314,24 +289,20 @@
 # =============================================================================
 
 /interface list
-:if ([:len [find where name="WAN"]] = 0) do={ add name=WAN }
-:if ([:len [find where name="LAN"]] = 0) do={ add name=LAN }
+add name=WAN
+add name=LAN
 
 /interface list member
-:if ([:len [find where list="WAN" and interface=$wanInterface]] = 0) do={ add interface=$wanInterface list=WAN }
-:if ([:len [find where list="LAN" and interface=$lanIf]] = 0) do={ add interface=$lanIf list=LAN }
+add interface=$wanInterface list=WAN
+add interface=$lanIf list=LAN
 
 :if ($enableGuest = true) do={
-    /interface list
-    :if ([:len [find where name="GUEST"]] = 0) do={ add name=GUEST }
-    /interface list member
-    :if ([:len [find where list="GUEST" and interface=$vifGuest]] = 0) do={ add interface=$vifGuest list=GUEST }
+    /interface list add name=GUEST
+    /interface list member add interface=$vifGuest list=GUEST
 }
 :if ($enableIot = true) do={
-    /interface list
-    :if ([:len [find where name="IOT"]] = 0) do={ add name=IOT }
-    /interface list member
-    :if ([:len [find where list="IOT" and interface=$vifIot]] = 0) do={ add interface=$vifIot list=IOT }
+    /interface list add name=IOT
+    /interface list member add interface=$vifIot list=IOT
 }
 
 # =============================================================================
@@ -516,48 +487,26 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 # 8. IP-АДРЕСИ ТА DHCP-СЕРВЕРИ
 # =============================================================================
 
-/ip address
-:if ([:len [find where interface=$lanIf and address=$ipLan]] = 0) do={
-    add address=$ipLan interface=$lanIf comment="Шлюз LAN"
-}
+/ip address add address=$ipLan interface=$lanIf comment="Шлюз LAN"
 
-/ip pool
-:if ([:len [find where name="pool-lan"]] = 0) do={ add name=pool-lan ranges=$poolLan comment="Пул LAN" } else={ set [find where name="pool-lan"] ranges=$poolLan }
+/ip pool add name=pool-lan ranges=$poolLan comment="Пул LAN"
 
-/ip dhcp-server
-:if ([:len [find where name="dhcp-lan"]] = 0) do={
-    add name=dhcp-lan interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no comment="DHCP LAN"
-} else={
-    set [find where name="dhcp-lan"] interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no
-}
+/ip dhcp-server add name=dhcp-lan interface=$lanIf address-pool=pool-lan lease-time=$leaseLan disabled=no comment="DHCP LAN"
 
-/ip dhcp-server network
-:if ([:len [find where address=$netLan]] = 0) do={
-    add address=$netLan gateway=$gwLan dns-server=$gwLan comment="Мережа LAN"
-} else={
-    set [find where address=$netLan] gateway=$gwLan dns-server=$gwLan
-}
+/ip dhcp-server network add address=$netLan gateway=$gwLan dns-server=$gwLan comment="Мережа LAN"
 
 :if ($enableGuest = true) do={
-    /ip address
-    :if ([:len [find where interface=$vifGuest and address=$ipGuest]] = 0) do={ add address=$ipGuest interface=$vifGuest comment="Шлюз GUEST" }
-    /ip pool
-    :if ([:len [find where name="pool-guest"]] = 0) do={ add name=pool-guest ranges=$poolGuest comment="Пул GUEST" } else={ set [find where name="pool-guest"] ranges=$poolGuest }
-    /ip dhcp-server
-    :if ([:len [find where name="dhcp-guest"]] = 0) do={ add name=dhcp-guest interface=$vifGuest address-pool=pool-guest lease-time=$leaseGuest disabled=no comment="DHCP GUEST" } else={ set [find where name="dhcp-guest"] interface=$vifGuest address-pool=pool-guest lease-time=$leaseGuest disabled=no }
-    /ip dhcp-server network
-    :if ([:len [find where address=$netGuest]] = 0) do={ add address=$netGuest gateway=$gwGuest dns-server=$gwGuest comment="Мережа GUEST" } else={ set [find where address=$netGuest] gateway=$gwGuest dns-server=$gwGuest }
+    /ip address add address=$ipGuest interface=$vifGuest comment="Шлюз GUEST"
+    /ip pool add name=pool-guest ranges=$poolGuest comment="Пул GUEST"
+    /ip dhcp-server add name=dhcp-guest interface=$vifGuest address-pool=pool-guest lease-time=$leaseGuest disabled=no comment="DHCP GUEST"
+    /ip dhcp-server network add address=$netGuest gateway=$gwGuest dns-server=$gwGuest comment="Мережа GUEST"
 }
 
 :if ($enableIot = true) do={
-    /ip address
-    :if ([:len [find where interface=$vifIot and address=$ipIot]] = 0) do={ add address=$ipIot interface=$vifIot comment="Шлюз IOT" }
-    /ip pool
-    :if ([:len [find where name="pool-iot"]] = 0) do={ add name=pool-iot ranges=$poolIot comment="Пул IOT" } else={ set [find where name="pool-iot"] ranges=$poolIot }
-    /ip dhcp-server
-    :if ([:len [find where name="dhcp-iot"]] = 0) do={ add name=dhcp-iot interface=$vifIot address-pool=pool-iot lease-time=$leaseIot disabled=no comment="DHCP IOT" } else={ set [find where name="dhcp-iot"] interface=$vifIot address-pool=pool-iot lease-time=$leaseIot disabled=no }
-    /ip dhcp-server network
-    :if ([:len [find where address=$netIot]] = 0) do={ add address=$netIot gateway=$gwIot dns-server=$gwIot comment="Мережа IOT" } else={ set [find where address=$netIot] gateway=$gwIot dns-server=$gwIot }
+    /ip address add address=$ipIot interface=$vifIot comment="Шлюз IOT"
+    /ip pool add name=pool-iot ranges=$poolIot comment="Пул IOT"
+    /ip dhcp-server add name=dhcp-iot interface=$vifIot address-pool=pool-iot lease-time=$leaseIot disabled=no comment="DHCP IOT"
+    /ip dhcp-server network add address=$netIot gateway=$gwIot dns-server=$gwIot comment="Мережа IOT"
 }
 
 # =============================================================================
@@ -588,20 +537,15 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 # =============================================================================
 
 :if ($wgEndpointMode != "disabled") do={
-    :if ([:len [/interface wireguard find where name="wg-vpn"]] = 0) do={
-        /interface wireguard add name=wg-vpn listen-port=$wgPort mtu=1420 comment="WireGuard VPN"
-    }
-    :if ([:len [/ip address find where interface="wg-vpn" and address=$wgAddr]] = 0) do={
-        /ip address add address=$wgAddr interface=wg-vpn comment="Шлюз WireGuard"
-    }
-    :if ([:len [/interface wireguard peers find where interface="wg-vpn" and allowed-address=$wgPeerAddr]] = 0) do={
-        /interface wireguard peers add interface=wg-vpn public-key=$wgPeerKey allowed-address=$wgPeerAddr comment="Клієнт №1"
-    }
-    :if ([:len [/interface list member find where interface="wg-vpn" and list="LAN"]] = 0) do={
-        /interface list member add interface=wg-vpn list=LAN
-    }
+    /interface wireguard add name=wg-vpn listen-port=$wgPort mtu=1420 comment="WireGuard VPN"
+    /ip address add address=$wgAddr interface=wg-vpn comment="Шлюз WireGuard"
+    /interface wireguard peers add interface=wg-vpn public-key=$wgPeerKey allowed-address=$wgPeerAddr comment="Клієнт №1"
+    /interface list member add interface=wg-vpn list=LAN
     :if ($wgEndpointMode = "mikrotik-ddns") do={
         /ip cloud set ddns-enabled=yes update-time=yes
+    }
+    :if ($wgEndpointMode = "ip") do={
+        /ip cloud set ddns-enabled=no
     }
 }
 
@@ -611,10 +555,15 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 # Приватний ключ клієнта зберігається лише на клієнтському пристрої.
 
 # =============================================================================
-# 11. QoS — ОПЦІЙНО
+# 11. QoS — ОБМЕЖЕННЯ ШВИДКОСТІ GUEST
 # =============================================================================
 
-# /queue simple add name=limit-guest target=$netGuest max-limit=10M/10M comment="Обмеження швидкості GUEST"
+# Профіль неідемпотентний: черга створюється один раз і застосовується
+# лише через setup.sh --reset. Зміна швидкості або вимкнення — новий reset.
+:if (($enableGuest = true) and ($enableGuestLimit = true)) do={
+    :local guestMaxLimit ($guestLimitUpload . "/" . $guestLimitDownload)
+    /queue simple add name=limit-guest target=$netGuest max-limit=$guestMaxLimit queue=pcq-upload-default/pcq-download-default comment="GUEST: ліміт швидкості $guestMaxLimit"
+}
 
 # =============================================================================
 # 12. ЗАВЕРШЕННЯ ТА МАРКЕР УСПІШНОГО ІМПОРТУ
@@ -631,6 +580,7 @@ add interface=$wanInterface add-default-route=yes use-peer-dns=no \
 # /ip firewall filter print stats
 # /ip dhcp-server lease print
 # /interface wireguard print detail
+# /queue simple print detail
 # /ip cloud print (для режиму mikrotik-ddns)
 # /ping 1.1.1.1
 # =============================================================================

@@ -38,6 +38,10 @@
 # --- Функції (типово вимкнені) ---
 :global enableGuest false
 :global enableIot false
+# QoS Guest: додається у профілі, де є Guest-мережа (netGuest).
+:global enableGuestLimit false
+:global guestLimitUpload "10M"
+:global guestLimitDownload "10M"
 :global enableWifi2Ghz false
 :global enableWifi5Ghz false
 :global enableBruteforce false

@@ -98,6 +98,7 @@ pass "некоректні --name відхиляються"
 DRY_OUTPUT="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)"
 grep -q 'Trunk: ether5' <<<"$DRY_OUTPUT" || fail "немає рядка про trunk"
 grep -q 'mDNS: true' <<<"$DRY_OUTPUT" || fail "немає рядка про mDNS"
+grep -q 'Завантаження без --reset не застосовує' <<<"$DRY_OUTPUT" || fail "немає попередження про --reset"
 "$TMP/setup.sh" --name vbox-test --dry-run >/dev/null 2>&1 || fail "dry-run vbox-test"
 pass "dry-run обох профілів"
 
@@ -119,6 +120,14 @@ if "$TMP/setup.sh" --check --name no-such-router >/dev/null 2>&1; then
     fail "--check --name приймає неіснуючий профіль"
 fi
 pass "--check --name відхиляє неіснуючий профіль"
+
+mkdir -p "$TMP/outside"
+cp "$TMP/routers/hap-ac/config.rsc" "$TMP/outside/config.rsc"
+if "$TMP/setup.sh" --check --name ../outside >/dev/null 2>&1; then
+    fail "--check --name приймає шлях поза routers/"
+fi
+rm -rf "$TMP/outside"
+pass "--check --name відхиляє шлях поза routers/"
 
 "$TMP/setup.sh" --new bad-router >/dev/null 2>&1
 sed -i 's/:global routerSshPort 22/:global routerSshPort 70000/' "$TMP/routers/bad-router/config.rsc"
@@ -160,6 +169,33 @@ if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
 fi
 reset_profiles
 pass "валідатор відхиляє некоректні параметри"
+
+# --- QoS Guest ---
+QOS_ON="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)"
+grep -q 'Guest QoS: 10M/10M' <<<"$QOS_ON" || fail "dry-run: немає Guest QoS"
+
+sed -i 's/:global guestLimitUpload "10M"/:global guestLimitUpload "10MB"/' "$TMP/routers/hap-ac/config.rsc"
+if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
+    fail "некоректна швидкість Guest upload прийнята"
+fi
+reset_profiles
+
+sed -i 's/:global guestLimitDownload "10M"/:global guestLimitDownload "10MB"/' "$TMP/routers/hap-ac/config.rsc"
+if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
+    fail "некоректна швидкість Guest download прийнята"
+fi
+reset_profiles
+
+sed -i 's/:global enableGuest true/:global enableGuest false/' "$TMP/routers/hap-ac/config.rsc"
+QOS_OFF="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)" || fail "Guest вимкнено: dry-run зламався"
+grep -q 'Guest QoS: не застосовується' <<<"$QOS_OFF" || fail "Guest вимкнено: немає повідомлення"
+reset_profiles
+
+sed -i 's/:global enableGuestLimit true/:global enableGuestLimit false/' "$TMP/routers/hap-ac/config.rsc"
+QOS_DISABLED="$("$TMP/setup.sh" --name hap-ac --dry-run 2>&1)" || fail "enableGuestLimit=false: dry-run зламався"
+grep -q 'Guest QoS: вимкнено' <<<"$QOS_DISABLED" || fail "немає Guest QoS: вимкнено"
+reset_profiles
+pass "QoS Guest: параметри та dry-run"
 
 # Wi-Fi вимкнено — драйвер не перевіряється, паролі Wi-Fi не обов'язкові.
 sed -i \

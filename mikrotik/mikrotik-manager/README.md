@@ -77,11 +77,14 @@ sudo pacman -S sshpass
 ./setup.sh --name hap-ac --dry-run
 ```
 
-Завантажити конфігурацію без застосування:
+Завантажити файл без застосування (лише чиста установка):
 
 ```bash
 ./setup.sh --name hap-ac --key ~/.ssh/id_ed25519
 ```
+
+Цей режим лише копіює `config.rsc` на роутер і не застосовує його.
+Профілі загалом неідемпотентні: зміни застосовуйте через `--reset`.
 
 Парольна автентифікація (потрібен `sshpass`):
 
@@ -140,7 +143,10 @@ sudo pacman -S sshpass
 - `trunkPort` не збігається з `wanInterface` чи `lanPorts`;
 - IP/CIDR, пули адрес, VLAN ID, імена інтерфейсів;
 - сумісність Wi-Fi (`wifiDriver` + діапазони), WireGuard (`wgEndpointMode`),
-  bruteforce (`bfPorts`) і WAN-адміністрування (`wanAdminAddresses`).
+  bruteforce (`bfPorts`) і WAN-адміністрування (`wanAdminAddresses`);
+- QoS Guest: `enableGuestLimit`, `guestLimitUpload`, `guestLimitDownload`
+  у форматі RouterOS (`512k`, `10M`, `1G`); ліміт діє лише при
+  `enableGuest=true` і застосовується як агрегатний ліміт + PCQ.
 
 Той самий валідатор викликає `setup.sh` перед будь-якою мережевою дією,
 тому нові профілі не потребують правок bash-логіки.
@@ -176,11 +182,15 @@ for r in routers/*/; do ./setup.sh --name "$(basename "$r")" --dry-run; done
 | Профіль | Опис |
 |---|---|
 | `hap-ac` | Домашній hAP ac: Wi-Fi, VLAN/trunk, WireGuard, Guest/IoT. Деталі: `routers/hap-ac/README.md` |
-| `vbox-test` | Лабораторний CHR у VirtualBox: без Wi-Fi, ідемпотентний імпорт. Деталі: `routers/vbox-test/README.md` |
+| `vbox-test` | Лабораторний CHR у VirtualBox: без Wi-Fi, reset-only. Деталі: `routers/vbox-test/README.md` |
 
 ## Обмеження
 
 - Статичні тести не замінюють імпорт у реальний RouterOS/CHR.
 - Автоматичних бекапів немає: робіть їх вручну перед `--reset`.
+- Профілі загалом неідемпотентні: повторний `/import` без `--reset` створить
+  дублікати або завершиться помилкою. Застосовуйте зміни лише через `--reset`.
+- Завантаження без `--reset` лише копіює файл і не застосовує конфігурацію;
+  `setup.sh` попереджає про це.
 - `routers/*/config.rsc` — статичні файли; спільна логіка між профілями
   навмисно не генерується, щоб конфігурацію можна було читати й аудитити.

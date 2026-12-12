@@ -14,6 +14,8 @@
 #    SSID Guest/IoT завжди приховані (hide-ssid).
 # 6. WPS вимикається на legacy-радіо через wpsMode; для іншої версії RouterOS
 #    значення можна змінити, не редагуючи логіку.
+# 7. QoS Guest — enableGuestLimit і швидкості guestLimitUpload/Download;
+#    зміни застосовуються лише через setup.sh --reset.
 # =============================================================================
 
 # =============================================================================
@@ -44,6 +46,14 @@
 :global enableWifi2Ghz true
 :global enableWifi5Ghz true
 :global enableBruteforce true
+# QoS: обмеження швидкості гостьової мережі.
+# Діє лише коли enableGuest=true. Вимкнення: enableGuestLimit=false.
+# Швидкість у форматі RouterOS: 512k, 10M, 1G (біти за секунду).
+# max-limit у RouterOS задається як upload/download.
+# Пам’ятати: 10M — це 10 Мбіт/с, а не 10 МБ/с.
+:global enableGuestLimit true
+:global guestLimitUpload "10M"
+:global guestLimitDownload "10M"
 # IPv6: вимкнений за замовчуванням (протокол відключається на рівні стеку).
 :global enableIPv6 false
 
@@ -136,6 +146,8 @@
 :if (($enableWifi2Ghz != true) and ($enableWifi2Ghz != false)) do={:error "enableWifi2Ghz має бути true або false"}
 :if (($enableWifi5Ghz != true) and ($enableWifi5Ghz != false)) do={:error "enableWifi5Ghz має бути true або false"}
 :if (($enableBruteforce != true) and ($enableBruteforce != false)) do={:error "enableBruteforce має бути true або false"}
+:if (($enableGuestLimit != true) and ($enableGuestLimit != false)) do={:error "enableGuestLimit має бути true або false"}
+:if (($enableGuestLimit = true) and (($guestLimitUpload = "") or ($guestLimitDownload = ""))) do={:error "Для enableGuestLimit=true задайте guestLimitUpload і guestLimitDownload"}
 :if (($enableIPv6 != true) and ($enableIPv6 != false)) do={:error "enableIPv6 має бути true або false"}
 :if (($enableWanSsh != true) and ($enableWanSsh != false)) do={:error "enableWanSsh має бути true або false"}
 :if (($enableWanWinbox != true) and ($enableWanWinbox != false)) do={:error "enableWanWinbox має бути true або false"}
@@ -625,7 +637,18 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 # На клієнті AllowedIPs визначайте за потрібним режимом маршрутизації.
 
 # =============================================================================
-# 11. ФІНАЛЬНИЙ МАРКЕР
+# 11. QoS — ОБМЕЖЕННЯ ШВИДКОСТІ GUEST
+# =============================================================================
+
+# Профіль неідемпотентний: черга створюється один раз і застосовується
+# лише через setup.sh --reset. Зміна швидкості або вимкнення — новий reset.
+:if (($enableGuest = true) and ($enableGuestLimit = true)) do={
+    :local guestMaxLimit ($guestLimitUpload . "/" . $guestLimitDownload)
+    /queue simple add name=limit-guest target=$netGuest max-limit=$guestMaxLimit queue=pcq-upload-default/pcq-download-default comment="GUEST: ліміт швидкості $guestMaxLimit"
+}
+
+# =============================================================================
+# 12. ФІНАЛЬНИЙ МАРКЕР
 # =============================================================================
 
 /system note set show-at-login=yes note="CONFIG OK — import finished. Authorization required. Unauthorized access is prohibited."
@@ -640,6 +663,7 @@ add list=NAT_ALLOWED address=$netLan comment="LAN"
 # /ip firewall filter print stats
 # /ip dhcp-server lease print
 # /interface wireguard print detail
+# /queue simple print detail
 # /ip cloud print (для режиму mikrotik-ddns)
 # /ping 1.1.1.1
 # =============================================================================

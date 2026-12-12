@@ -28,13 +28,17 @@ usage(){
   --list                   Показати профілі routers/ і вийти
   --check                  Локально перевірити профілі (без мережі); з --name — один профіль
   --new NAME               Створити routers/NAME зі шаблону й вийти
-  --name NAME              Каталог routers/NAME (обов'язково, якщо не --list/--new)
-  --reset                  Деструктивний reset no-defaults з run-after-reset
+  --name NAME              Каталог routers/NAME; без --reset лише копіює файл
+  --reset                  Застосувати конфігурацію повним скиданням (рекомендовано)
   --yes, -y                Не запитувати підтвердження для --reset
   --dry-run                Локальна перевірка та показ команд без мережевих дій
   --key PATH               SSH-ключ (або SSH_KEY у середовищі)
   --insecure-host-key       Не перевіряти SSH host key (лише ізольована лабораторія)
   --help, -h               Довідка
+
+Увага: без --reset конфігурація лише копіюється на роутер і не застосовується.
+Такий режим призначений лише для чистої установки; зміни застосовуйте через
+повне скидання роутера (--reset). Профілі загалом неідемпотентні.
 
 На Arch Linux для парольної автентифікації: sudo pacman -S openssh sshpass
 HELP
@@ -115,6 +119,10 @@ fi
 # Локальна перевірка всіх профілів: запуск валідатора параметрів без мережевих дій.
 check_one(){
     local profile="$1"
+    if [[ ! "$profile" =~ ^[a-z0-9-]+$ ]]; then
+        err "--name: дозволені малі латинські літери, цифри та дефіс"
+        return 1
+    fi
     local dir="$SCRIPT_DIR/routers/$profile/"
     if [[ ! -f "$dir/config.rsc" ]]; then
         err "Не знайдено профіль '$profile'. Доступні:"
@@ -282,10 +290,22 @@ info "Роутер: $NAME ($HOST:$SSH_PORT)"
 info "Конфігурація: $CONFIG"
 info "Файл призначення: /$FILE_NAME"
 if ((DO_RESET)); then info "Режим: завантаження + reset no-defaults + run-after-reset"; else info "Режим: лише завантаження, без застосування"; fi
+if ((DO_RESET == 0)); then
+    warn "Завантаження без --reset не застосовує конфігурацію. Це режим лише для чистої установки; зміни застосовуйте повним скиданням роутера (--reset)."
+fi
 if ((WIFI_ENABLED)); then info "Wi-Fi: увімкнений, вибраний драйвер $WIFI_DRIVER"; else info "Wi-Fi: вимкнений, блок Wi-Fi буде пропущено"; fi
 info "RouterOS: цільова версія $ROS_VERSION (залежні можливості адаптуються)"
 if [[ -n "$TRUNK_PORT" ]]; then info "Trunk: $TRUNK_PORT (теговані VLAN 10/20/30)"; else info "Trunk: вимкнений"; fi
 info "mDNS: $(var enableMdns)"
+if is_true enableGuest; then
+    if is_true enableGuestLimit; then
+        info "Guest QoS: $(var guestLimitUpload)/$(var guestLimitDownload) (upload/download, PCQ)"
+    else
+        info "Guest QoS: вимкнено"
+    fi
+else
+    info "Guest QoS: не застосовується (Guest вимкнено)"
+fi
 info "WireGuard: $WG_MODE"
 if [[ "$WG_MODE" == ip ]]; then info "WireGuard endpoint: $(var wgEndpointIp):$(var wgPort)"; elif [[ "$WG_MODE" == mikrotik-ddns ]]; then info "WireGuard endpoint: домен MikroTik Cloud DDNS (див. /ip cloud print), порт $(var wgPort)"; else info "WireGuard вимкнений"; fi
 

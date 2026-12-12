@@ -24,11 +24,12 @@ HOST_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$")
 ROS_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+$")
 CONFIG_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 PLACEHOLDER_RE = re.compile(r"^(ЗАМІНІТЬ|CHANGE_ME|REPLACE_ME)")
+RATE_RE = re.compile(r"^[1-9][0-9]*[kMG]?$")
 
 BOOL_KEYS = (
     "enableGuest", "enableIot", "enableWifi2Ghz", "enableWifi5Ghz",
     "enableBruteforce", "enableIPv6", "enableMdns", "enableWanSsh",
-    "enableWanWinbox", "enableWgSsh", "enableWgWinbox",
+    "enableWanWinbox", "enableWgSsh", "enableWgWinbox", "enableGuestLimit",
 )
 
 
@@ -145,6 +146,18 @@ def main() -> int:
         value = text(key)
         if value and value not in ("true", "false"):
             add(f"{key}: очікується true або false (зараз: {value!r})")
+
+    # QoS Guest: перевіряємо швидкості лише коли ліміт активний.
+    # enableGuestLimit=true при enableGuest=false не є помилкою — ліміт
+    # просто не застосовується, бо гостьової мережі немає.
+    if is_true("enableGuestLimit"):
+        for key in ("guestLimitUpload", "guestLimitDownload"):
+            raw = text(key)
+            if not RATE_RE.fullmatch(raw):
+                add(
+                    f"{key}: очікується швидкість RouterOS, наприклад 512k, "
+                    f"10M або 1G (зараз: {raw!r})"
+                )
 
     wan = interface("wanInterface")
     bridge = interface("bridgeName")
