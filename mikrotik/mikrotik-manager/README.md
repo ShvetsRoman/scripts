@@ -16,7 +16,7 @@ mikrotik-manager/
 ├── routers/
 │   ├── hap-ac/                 # профіль: config.rsc, meta, expect.conf
 │   └── vbox-test/
-├── templates/router/           # шаблон нового профілю
+├── templates/router/           # шаблон нового профілю = повна конфігурація hap-ac
 └── tests/
     ├── test-local.sh           # локальні сценарії з mock SSH/SCP
     └── test-rsc-static.py      # статичні перевірки RSC
@@ -54,6 +54,11 @@ sudo pacman -S sshpass
 ```bash
 ./setup.sh --new my-router
 ```
+
+Шаблон — це не порожній скелет, а повна робоча конфігурація рівня
+`routers/hap-ac`: firewall/bruteforce/NAT, Wi-Fi, VLAN/trunk, WireGuard,
+QoS Guest і mDNS. Після створення адаптуйте параметри під конкретний
+пристрій (порти, `wifiDriver`, імена радіо, SSID, мережі).
 
 Перевірити всі профілі локально (без мережі):
 
@@ -116,9 +121,14 @@ sudo pacman -S sshpass
    `cp -r templates/router routers/my-router`.
 
 2. Відредагуйте:
-   - `routers/my-router/config.rsc` — параметри та конфігурація RouterOS;
+   - `routers/my-router/config.rsc` — параметри та конфігурація RouterOS.
+     Шаблон успадковує весь набір розділів hap-ac, тому змініть під
+     пристрій `wanInterface`, `lanPorts`, `trunkPort`, `wifiDriver`,
+     `wifi2GhzInterface`/`wifi5GhzInterface`, SSID, мережі та VLAN;
    - `routers/my-router/meta` — опис для `--list`;
    - `routers/my-router/expect.conf` — обов'язкові/заборонені фрагменти.
+     Якщо прибираєте цілий розділ (наприклад, Wi-Fi для пристрою без
+     радіо), приберіть і пов'язані очікування.
 
 3. Перевірте:
 

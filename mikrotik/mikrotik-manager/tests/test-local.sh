@@ -143,7 +143,7 @@ if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
     fail "некоректний SSH-порт прийнятий"
 fi
 reset_profiles
-sed -i 's/:global rosVersion "7.20"/:global rosVersion "7"/' "$TMP/routers/hap-ac/config.rsc"
+sed -i -E 's/:global rosVersion "[0-9]+\.[0-9]+"/:global rosVersion "7"/' "$TMP/routers/hap-ac/config.rsc"
 if "$TMP/setup.sh" --name hap-ac --dry-run >/dev/null 2>&1; then
     fail "некоректний rosVersion прийнятий"
 fi
