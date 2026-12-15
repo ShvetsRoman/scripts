@@ -75,7 +75,7 @@ fi
 
 # --- 3. Усі шаблони рендеряться без залишків @КЛЮЧ@ ----------
 for tpl in $(find "$ROOT/templates" -type f | sort); do
-    for theme in nord mcmojave-dark; do
+    for theme in nord mcmojave-dark mcmojave-light; do
         rel="${tpl#"$ROOT"/}"
         if ! out="$(
             . "$ROOT/lib/common.sh"
