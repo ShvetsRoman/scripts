@@ -354,6 +354,19 @@ if [ "$(kitty_hash)" = "$sentinel_hash" ]; then
 else
     bad "файл перезаписано без бекапу"
 fi
+
+# --- 25а. --no-backup записує без бекапу ----------------------
+if TM_BACKUP_ROOT="$RO" "$ROOT/theme.sh" apply mcmojave-dark --only kitty --no-reload --no-backup >/dev/null 2>&1 &&
+    grep -qF 'themes-manager-mcmojave-dark' "$XDG_CONFIG_HOME/kitty/kitty.conf"; then
+    ok "--no-backup застосовує тему без бекапу"
+else
+    bad "--no-backup не застосував тему"
+fi
+if [ -z "$(find "$RO" -mindepth 1 -print -quit)" ]; then
+    ok "--no-backup не створює каталог бекапу"
+else
+    bad "--no-backup створив бекап"
+fi
 chmod 0755 "$RO"
 
 # --- 26. apply відмовляється від незакритого маркера ---------

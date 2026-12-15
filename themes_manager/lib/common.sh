@@ -15,6 +15,7 @@ TM_CHANGED_APPS=()
 TM_DRY_RUN="${TM_DRY_RUN:-0}"
 TM_RELOAD="${TM_RELOAD:-1}"
 TM_FORCE="${TM_FORCE:-0}"
+TM_NO_BACKUP="${TM_NO_BACKUP:-0}"
 TM_BACKUP_DIR=""
 TM_BACKUP_INDEX=""
 # Скільки останніх бекапів зберігати. 0 — не видаляти нічого.
@@ -70,15 +71,18 @@ tm_mark_changed() {
 
 # Створює каталог бекапу для поточного запуску.
 # Структура: backups/<таймстемп>/{files/, manifest.txt, meta.txt, .index}
-# У dry-run каталог не створюється.
+# У dry-run і з TM_NO_BACKUP=1 каталог не створюється.
 tm_begin_run() {
+    TM_BACKUP_DIR=""
+    TM_BACKUP_INDEX=""
+
+    if [ "$TM_DRY_RUN" = "1" ] || [ "$TM_NO_BACKUP" = "1" ]; then
+        return 0
+    fi
+
     local stamp
     stamp="$(date +%Y-%m-%d_%H-%M-%S)"
     TM_BACKUP_DIR="$TM_BACKUP_ROOT/$stamp"
-
-    if [ "$TM_DRY_RUN" = "1" ]; then
-        return 0
-    fi
 
     # Унікальність у межах однієї секунди.
     local n=1
@@ -147,6 +151,7 @@ tm_backup_file() {
     local path="$1" app="${2:-unknown}"
 
     [ "$TM_DRY_RUN" = "1" ] && return 0
+    [ "$TM_NO_BACKUP" = "1" ] && return 0
     [ -n "$TM_BACKUP_DIR" ] || return 0
     [ -e "$path" ] || return 0
     [ -f "$path" ] || return 0
@@ -182,6 +187,7 @@ tm_backup_file() {
 tm_record_created() {
     local path="$1" app="${2:-unknown}"
     [ "$TM_DRY_RUN" = "1" ] && return 0
+    [ "$TM_NO_BACKUP" = "1" ] && return 0
     [ -n "$TM_BACKUP_DIR" ] || return 0
     printf 'C\t%s\t%s\n' "$app" "$path" >> "$TM_BACKUP_DIR/manifest.txt" || {
         tm_err "Бекап: не вдалося оновити manifest.txt"

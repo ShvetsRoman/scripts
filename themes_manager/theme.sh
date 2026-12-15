@@ -29,6 +29,7 @@ unset _adapter
 TM_DRY_RUN=0   # 1 — лише показати diff, нічого не записувати
 TM_FORCE=0     # 1 — зарезервовано для сумісності, наразі не впливає
 TM_RELOAD=1    # 0 — не перезавантажувати додатки після apply
+TM_NO_BACKUP=0 # 1 — не створювати бекап під час apply (--no-backup)
 
 # Довідка CLI. Тримайте у синхроні з розбором параметрів у cmd_apply/cmd_restore.
 usage() {
@@ -37,7 +38,7 @@ usage() {
   theme.sh list
   theme.sh current
   theme.sh doctor
-  theme.sh apply <тема> [--only a,b] [--dry-run] [--no-reload] [--force]
+  theme.sh apply <тема> [--only a,b] [--dry-run] [--no-reload] [--no-backup] [--force]
   theme.sh restore [--backup <timestamp>] [--dry-run]
   theme.sh new <назва> --from <базова>
   theme.sh help
@@ -54,6 +55,7 @@ usage() {
   --only a,b     застосувати лише до вказаних додатків
   --dry-run      показати зміни, нічого не записувати
   --no-reload    не перезавантажувати додатки
+  --no-backup    не створювати бекап змін
   --force        зарезервовано, наразі не впливає
 
 Параметри restore:
@@ -126,7 +128,7 @@ cmd_doctor() {
 }
 
 # Застосовує палітру до додатків.
-# Параметри: <тема> [--only a,b] [--dry-run] [--no-reload] [--force]
+# Параметри: <тема> [--only a,b] [--dry-run] [--no-reload] [--no-backup] [--force]
 # Повертає 0, якщо всі вибрані додатки оброблено без помилок.
 cmd_apply() {
     local theme="" only=""
@@ -142,6 +144,10 @@ cmd_apply() {
                 ;;
             --no-reload)
                 TM_RELOAD=0
+                shift
+                ;;
+            --no-backup)
+                TM_NO_BACKUP=1
                 shift
                 ;;
             --force)
@@ -171,8 +177,9 @@ cmd_apply() {
     # Валідація палітри та завантаження THEME_* у середовище.
     tm_palette_load "$theme" || return 1
 
-    # Бекап створюється лише для реального запису, не для dry-run.
-    if [ "$TM_DRY_RUN" = 0 ]; then
+    # Бекап створюється лише для реального запису, не для dry-run
+    # і не з --no-backup.
+    if [ "$TM_DRY_RUN" = 0 ] && [ "$TM_NO_BACKUP" = 0 ]; then
         tm_begin_run "$theme" || return 1
     fi
 
@@ -223,7 +230,11 @@ cmd_apply() {
             }
         fi
         tm_ok "Тема «$TM_THEME_LABEL» застосована: $changed, пропущено: $skipped, помилок: $failed"
-        tm_info "Бекап: $TM_BACKUP_DIR"
+        if [ "$TM_NO_BACKUP" = 1 ]; then
+            tm_info "Бекап не створювався (--no-backup)"
+        else
+            tm_info "Бекап: $TM_BACKUP_DIR"
+        fi
 
         if [ "$failed" -gt 0 ]; then
             tm_warn "Не всі додатки оновлено"
