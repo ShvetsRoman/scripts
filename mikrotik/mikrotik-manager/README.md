@@ -153,7 +153,8 @@ QoS Guest і mDNS. Після створення адаптуйте параме
 - `trunkPort` не збігається з `wanInterface` чи `lanPorts`;
 - IP/CIDR, пули адрес, VLAN ID, імена інтерфейсів;
 - сумісність Wi-Fi (`wifiDriver` + діапазони), WireGuard (`wgEndpointMode`),
-  bruteforce (`bfPorts`) і WAN-адміністрування (`wanAdminAddresses`);
+  bruteforce (`bfPorts`, `bfStageTimeout`, `bfBlacklistTime`) і
+  WAN-адміністрування (`wanAdminAddresses`);
 - QoS Guest: `enableGuestLimit`, `guestLimitUpload`, `guestLimitDownload`
   у форматі RouterOS (`512k`, `10M`, `1G`); ліміт діє лише при
   `enableGuest=true` і застосовується як агрегатний ліміт + PCQ.

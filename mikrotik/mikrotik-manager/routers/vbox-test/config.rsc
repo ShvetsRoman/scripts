@@ -102,6 +102,7 @@
 # --- Захист від брутфорсу ---
 :global enableBruteforce true
 :global bfPorts "22,8291"
+# Час життя проміжної стадії та динамічного blacklist.
 :global bfStageTimeout "1m"
 :global bfBlacklistTime "10d"
 
@@ -335,16 +336,22 @@ add interface=$lanIf list=LAN
 }
 
 /ip firewall filter
+add chain=input action=accept connection-state=established,related comment="Input: established,related"
+add chain=input action=drop connection-state=invalid comment="Input: invalid"
+
 # Bruteforce: лише нові TCP-з'єднання (SYN без ACK) з WAN на адміністративні
-# порти, тому повторні пакети встановлених з'єднань стадії не освіжають.
-# Правила розміщені у порядку stage2 -> blacklist, stage1 -> stage2,
-# нове джерело -> stage1. add-src-to-address-list є passthrough, але
-# попередню стадію поточний пакет уже пройшов, тому подвійного
-# спрацювання на одному пакеті немає. Умова !bf_stage1 не дає
-# першій стадії продовжувати таймаут при повторних SYN.
+# порти. Правила стоять ПІСЛЯ established/related та invalid: встановлені
+# сесії не рвуться, а invalid-пакети не освіжають стадії.
+# add-src-to-address-list не зупиняє пакет, тому правила йдуть від старшої
+# стадії до молодшої: drop blacklist -> stage2->blacklist -> stage1->stage2 ->
+# нова спроба->stage1. Один SYN підвищує стадію лише на один крок.
+# Умова !bf_stage1 не дає повторному SYN оновлювати таймаут першої стадії:
+# джерело зі stage1 проходить правило stage1->stage2 вище, а у stage1 його
+# повторно не додають. Якщо stage1 уже протух, а stage2 ще живий, правило
+# stage2->blacklist вище все одно додає джерело в blacklist у тому ж пакеті.
 :if ($enableBruteforce = true) do={
     add chain=input action=drop protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist \
-        in-interface-list=WAN comment="BF: drop з чорного списку"
+        in-interface-list=WAN comment="BF: drop з blacklist"
     add chain=input action=add-src-to-address-list connection-state=new protocol=tcp tcp-flags=syn,!ack \
         dst-port=$bfPorts src-address-list=bf_stage2 in-interface-list=WAN address-list=bf_blacklist \
         address-list-timeout=$bfBlacklistTime comment="BF: stage2 -> blacklist"
@@ -356,8 +363,6 @@ add interface=$lanIf list=LAN
         address-list-timeout=$bfStageTimeout comment="BF: перша спроба"
 }
 
-add chain=input action=accept connection-state=established,related comment="Input: established,related"
-add chain=input action=drop connection-state=invalid comment="Input: invalid"
 add chain=input action=accept protocol=icmp icmp-options=3:0-255 comment="Input: PMTU"
 add chain=input action=accept protocol=icmp icmp-options=0:0-255 limit=10,5:packet comment="Input: echo-reply"
 

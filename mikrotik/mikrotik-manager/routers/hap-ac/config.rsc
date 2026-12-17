@@ -134,6 +134,7 @@
 # Захист від перебору нових TCP-з'єднань на SSH/Winbox із WAN.
 # Містить routerSshPort та routerWinboxPort; при зміні портів оновіть список.
 :global bfPorts "22,8291"
+# Час життя проміжної стадії та динамічного blacklist.
 :global bfStageTimeout "1m"
 :global bfBlacklistTime "10d"
 
@@ -299,19 +300,27 @@
     }
 }
 
-# Bruteforce: лише нові TCP-з'єднання з WAN на адміністративні порти.
-# Правила розміщені у порядку stage3 -> blacklist, stage2 -> stage3,
-# stage1 -> stage2, нове джерело -> stage1. add-src-to-address-list є
-# passthrough, але попередні стадії вже пройдені поточним пакетом.
+/ip firewall filter add chain=input action=accept connection-state=established,related comment="INPUT: established/related"
+/ip firewall filter add chain=input action=drop connection-state=invalid comment="INPUT: invalid"
+
+# Bruteforce: лише нові TCP-з'єднання (SYN без ACK) з WAN на адмін-порти.
+# Правила стоять ПІСЛЯ established/related та invalid: встановлені сесії не
+# рвуться, а invalid-пакети не потрапляють у стадії.
+# add-src-to-address-list не зупиняє пакет, тому правила йдуть від старшої
+# стадії до молодшої: drop blacklist -> stage2->blacklist -> stage1->stage2 ->
+# нова спроба->stage1. Один SYN підвищує стадію лише на один крок.
+# Умова !bf_stage1 не дає повторному SYN оновлювати таймаут першої стадії:
+# джерело зі stage1 проходить правило stage1->stage2 вище, а у stage1 його
+# повторно не додають. Якщо stage1 уже протух, а stage2 ще живий, правило
+# stage2->blacklist вище все одно додає джерело в blacklist у тому ж пакеті.
 :if ($enableBruteforce = true) do={
-    /ip firewall filter add chain=input action=drop in-interface-list=WAN protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist comment="BF: заблоковані джерела на адмін-портах"
+    # Уже заблоковані — drop першим, щоб не оновлювати стадії.
+    /ip firewall filter add chain=input action=drop in-interface-list=WAN protocol=tcp dst-port=$bfPorts src-address-list=bf_blacklist comment="BF: drop з blacklist"
     /ip firewall filter add chain=input action=add-src-to-address-list in-interface-list=WAN connection-state=new protocol=tcp tcp-flags=syn,!ack dst-port=$bfPorts src-address-list=bf_stage2 address-list=bf_blacklist address-list-timeout=$bfBlacklistTime comment="BF: stage 2 до blacklist"
     /ip firewall filter add chain=input action=add-src-to-address-list in-interface-list=WAN connection-state=new protocol=tcp tcp-flags=syn,!ack dst-port=$bfPorts src-address-list=bf_stage1 address-list=bf_stage2 address-list-timeout=$bfStageTimeout comment="BF: stage 1 до stage 2"
     /ip firewall filter add chain=input action=add-src-to-address-list in-interface-list=WAN connection-state=new protocol=tcp tcp-flags=syn,!ack dst-port=$bfPorts src-address-list=!bf_stage1 address-list=bf_stage1 address-list-timeout=$bfStageTimeout comment="BF: перша спроба"
 }
 
-/ip firewall filter add chain=input action=accept connection-state=established,related comment="INPUT: established/related"
-/ip firewall filter add chain=input action=drop connection-state=invalid comment="INPUT: invalid"
 /ip firewall filter add chain=input action=accept protocol=icmp comment="INPUT: ICMP для діагностики та PMTU"
 /ip firewall filter add chain=input action=accept in-interface-list=LAN comment="INPUT: керування з LAN та WireGuard"
 
