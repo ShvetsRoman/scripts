@@ -15,11 +15,14 @@ tm_nvim_replace_table() {
 }
 
 # Neovim: генерує lua/config/palette.lua і colors/themes-manager-<slug>.lua,
-# замінює локальні таблиці кольорів на require("config.palette"),
-# створює порожній plugins/colorscheme.lua і підключає тему в init.lua.
+# замінює локальні таблиці кольорів на require("config.palette")
+# і підключає тему в init.lua.
+# Підтримуються обидві структури плагінів:
+#   нова — lua/plugins/ui/ui.lua, lua/plugins/ui/bufferline.lua;
+#   стара — lua/plugins/ui.lua, lua/plugins/bufferline.lua.
 # Прозорість регулюється vim.g.transparent_background в options.lua.
 tm_apply_nvim() {
-    local dir slug begin end
+    local dir slug begin end file
     dir="$(tm_app_config_dir nvim)"
     slug="themes-manager-$TM_THEME_SLUG"
     begin="-- >>> themes_manager >>>"
@@ -38,19 +41,21 @@ tm_apply_nvim() {
             '^local palette = [{]' 'local palette = require("config.palette")' || return 1
     fi
 
-    if [ -f "$dir/lua/plugins/ui.lua" ]; then
-        tm_nvim_replace_table "$dir/lua/plugins/ui.lua" \
+    for file in \
+        "$dir/lua/plugins/ui/ui.lua" \
+        "$dir/lua/plugins/ui.lua"; do
+        [ -f "$file" ] || continue
+        tm_nvim_replace_table "$file" \
             '^local colors = [{]' 'local colors = require("config.palette")' || return 1
-    fi
+    done
 
-    if [ -f "$dir/lua/plugins/bufferline.lua" ]; then
-        tm_nvim_replace_table "$dir/lua/plugins/bufferline.lua" \
+    for file in \
+        "$dir/lua/plugins/ui/bufferline.lua" \
+        "$dir/lua/plugins/bufferline.lua"; do
+        [ -f "$file" ] || continue
+        tm_nvim_replace_table "$file" \
             '^local colors = [{]' 'local colors = require("config.palette")' || return 1
-    fi
-
-    tm_write_file "$dir/lua/plugins/colorscheme.lua" \
-        "-- Згенеровано themes_manager: тема завантажується з init.lua
-return {}" nvim || return 1
+    done
 
     tm_upsert_marker "$dir/init.lua" "$begin" "$end" \
         "vim.cmd.colorscheme(\"$slug\")" nvim || return 1

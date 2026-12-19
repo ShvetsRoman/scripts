@@ -131,11 +131,15 @@ put "$BAT_CONFIG_DIR/config" '--theme="old"'
 put "$EZA_CONFIG_DIR/theme.yml" 'theme: old'
 put "$XDG_CONFIG_HOME/fzf/fzf.zsh" '# fzf'
 put "$XDG_CONFIG_HOME/nvim/init.lua" 'require("config.palette")'
-put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui.lua" 'local colors = {
+put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/ui.lua" 'local colors = {
   fg = "#D8DEE9",
   bg = "#3B4252",
 }
 local keep_me = true'
+put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua" 'local colors = {
+  accent = "#88C0D0",
+}
+local keep_bufferline = true'
 put "$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua" 'local palette = {
   fg = "#ffffff",
 }'
@@ -183,13 +187,28 @@ else
 fi
 
 # --- 9. nvim: таблиця замінена, решта файлу збережена --------
-ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui.lua"
+ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/ui.lua"
 if grep -qF 'local colors = require("config.palette")' "$ui" &&
     grep -qF 'local keep_me = true' "$ui" &&
     ! grep -qF '#D8DEE9' "$ui"; then
     ok "nvim: Lua-таблиця замінена, хвіст файлу збережено"
 else
     bad "nvim: заміна Lua-таблиці некоректна"
+fi
+
+bufferline="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua"
+if grep -qF 'local colors = require("config.palette")' "$bufferline" &&
+    grep -qF 'local keep_bufferline = true' "$bufferline" &&
+    ! grep -qF '#88C0D0' "$bufferline"; then
+    ok "nvim: bufferline у новій структурі оновлено"
+else
+    bad "nvim: bufferline у новій структурі не оновлено"
+fi
+
+if [ ! -e "$XDG_CONFIG_HOME/nvim/lua/plugins/colorscheme.lua" ]; then
+    ok "nvim: застарілий plugins/colorscheme.lua не створюється"
+else
+    bad "nvim: створено застарілий plugins/colorscheme.lua"
 fi
 
 fa="$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua"
