@@ -6,15 +6,19 @@
 # kitty: рендерить окремий theme.conf і підключає його через marker-блок.
 # Старі include тем коментуються, щоб не перекривали нову.
 tm_apply_kitty() {
-    local dir config theme_file slug begin end
+    local dir config theme_file slug begin end template include_rel
+    # Каталог конфігу kitty та файл kitty.conf.
     dir="$(tm_app_config_dir kitty)"
     config="$(tm_app_config_file kitty)"
     slug="themes-manager-$TM_THEME_SLUG"
-    theme_file="$dir/themes/$slug.conf"
     begin="# >>> themes_manager >>>"
     end="# <<< themes_manager <<<"
+    # Відносний шлях include у kitty.conf, згенерована тема і її шаблон.
+    include_rel="themes/$slug.conf"
+    theme_file="$dir/$include_rel"
+    template="$TM_TEMPLATE_DIR/kitty/theme.conf"
 
-    tm_render "$TM_ROOT/templates/kitty/theme.conf" "$theme_file" kitty || return 1
+    tm_render "$template" "$theme_file" kitty || return 1
 
     if [ ! -f "$config" ]; then
         tm_write_file "$config" "" kitty || return 1
@@ -24,20 +28,24 @@ tm_apply_kitty() {
         tm_comment_lines "$config" '^[[:space:]]*include[[:space:]]+themes/' "$begin" "$end" kitty || return 1
     fi
 
-    tm_upsert_marker "$config" "$begin" "$end" "include themes/$slug.conf" kitty || return 1
+    tm_upsert_marker "$config" "$begin" "$end" "include $include_rel" kitty || return 1
 }
 
 # ghostty: аналогічно kitty, але підключає тему рядком theme = <slug>.
 tm_apply_ghostty() {
-    local dir config theme_file slug begin end
+    local dir config theme_file slug begin end template theme_rel
+    # Каталог конфігу ghostty та файл config.ghostty.
     dir="$(tm_app_config_dir ghostty)"
     config="$(tm_app_config_file ghostty)"
     slug="themes-manager-$TM_THEME_SLUG"
-    theme_file="$dir/themes/$slug"
     begin="# >>> themes_manager >>>"
     end="# <<< themes_manager <<<"
+    # Відносний шлях файлу теми, згенерована тема і її шаблон.
+    theme_rel="themes/$slug"
+    theme_file="$dir/$theme_rel"
+    template="$TM_TEMPLATE_DIR/ghostty/theme"
 
-    tm_render "$TM_ROOT/templates/ghostty/theme" "$theme_file" ghostty || return 1
+    tm_render "$template" "$theme_file" ghostty || return 1
 
     if [ ! -f "$config" ]; then
         tm_write_file "$config" "" ghostty || return 1
@@ -75,12 +83,17 @@ tm_wezterm_refactor_appearance() {
 
 # wezterm: генерує colors.lua і за потреби мігрує appearance.lua.
 tm_apply_wezterm() {
-    local dir
+    local dir colors_file appearance_file template
+    # Каталог конфігу wezterm, згенерований colors.lua і appearance.lua.
     dir="$(tm_app_config_dir wezterm)"
+    colors_file="$dir/colors.lua"
+    appearance_file="$dir/appearance.lua"
+    # Шаблон colors.lua.
+    template="$TM_TEMPLATE_DIR/wezterm/colors.lua"
 
-    tm_render "$TM_ROOT/templates/wezterm/colors.lua" "$dir/colors.lua" wezterm || return 1
+    tm_render "$template" "$colors_file" wezterm || return 1
 
-    if [ -f "$dir/appearance.lua" ]; then
-        tm_wezterm_refactor_appearance "$dir/appearance.lua" || return 1
+    if [ -f "$appearance_file" ]; then
+        tm_wezterm_refactor_appearance "$appearance_file" || return 1
     fi
 }

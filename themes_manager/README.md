@@ -10,7 +10,7 @@
 | Категорія | Додатки |
 |-----------|---------|
 | Термінали | kitty, ghostty, wezterm |
-| Редактори | nvim, opencode |
+| Редактори | nvim |
 | Файлові менеджери | luciole, mc, yazi, superfile |
 | Shell та утиліти | bat, eza, fzf, starship, zsh |
 
@@ -198,10 +198,12 @@ ACCENT="#88C0D0"
 | `TM_NO_BACKUP` | не створювати бекап під час `apply` (без `--no-backup`) | `0` |
 | `TM_CURRENT_FILE` | файл активної теми | `<проєкт>/.current` |
 | `TM_PALETTE_DIR` | каталог палітр | `<проєкт>/palettes` |
+| `TM_TEMPLATE_DIR` | каталог шаблонів | `<проєкт>/templates` |
 | `BAT_CONFIG_DIR` | конфіг bat | `$TM_CONFIG_HOME/bat` |
 | `EZA_CONFIG_DIR` | конфіг eza | `$TM_CONFIG_HOME/eza` |
 | `KITTY_CONFIG_DIRECTORY` | конфіг kitty | `$TM_CONFIG_HOME/kitty` |
 | `STARSHIP_CONFIG` | конфіг starship | `$TM_CONFIG_HOME/starship/starship.toml` |
+| `ZSH_CONFIG_DIR` | конфіг zsh | `$TM_CONFIG_HOME/zsh` |
 | `TM_MC_SKINS_DIR` | скіни mc | `$TM_DATA_HOME/mc/skins` |
 
 ## Особливості додатків
@@ -216,8 +218,6 @@ ACCENT="#88C0D0"
   і блок у `init.lua`; таблиці кольорів у `lua/plugins/ui/ui.lua` та
   `lua/plugins/ui/bufferline.lua` (або в старій плоскій структурі `lua/plugins/`)
   переводяться на `require("config.palette")`. Потрібен перезапуск Neovim.
-- **opencode** — генерується повне дерево токенів теми; `cli.json`
-  оновлюється лише за наявності `jq`.
 - **bat** — після генерації `.tmTheme` виконується `bat cache --build`.
 - **mc** — працює зі скінами без hex; використовується найближчий колір.
 - **zsh** — оновлюються кольори та індикатори режимів у `plugins.zsh`.
@@ -290,8 +290,7 @@ bash tests/run.sh
 - `--only` не змінює `.current`;
 - відмову від запису, якщо бекап створити неможливо, і запис із
   `--no-backup` без створення бекапу;
-- секційну заміну ключів TOML (yazi);
-- збереження решти полів `theme` в opencode.
+- секційну заміну ключів TOML (yazi).
 
 Результат: `PASS`, `FAIL`, `SKIP`; команда завершується з ненульовим
 кодом, якщо є хоча б один `FAIL`.
@@ -299,7 +298,6 @@ bash tests/run.sh
 ## Залежності
 
 - bash 4+, coreutils, awk, sed, grep, diff;
-- `jq` — опційно, для адаптера opencode;
 - зовнішні додатки (kitty, nvim тощо) — лише ті, для яких потрібна тема.
 
 ## Додавання нового додатка

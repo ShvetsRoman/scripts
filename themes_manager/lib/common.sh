@@ -10,6 +10,8 @@ TM_CONFIG_HOME="${TM_CONFIG_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}}"
 TM_DATA_HOME="${TM_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}}"
 TM_BACKUP_ROOT="${TM_BACKUP_ROOT:-$TM_ROOT/backups}"
 TM_CURRENT_FILE="${TM_CURRENT_FILE:-$TM_ROOT/.current}"
+# Каталог шаблонів, з яких рендеряться конфіги додатків.
+TM_TEMPLATE_DIR="${TM_TEMPLATE_DIR:-$TM_ROOT/templates}"
 TM_CHANGED_APPS=()
 
 TM_DRY_RUN="${TM_DRY_RUN:-0}"

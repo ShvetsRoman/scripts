@@ -7,7 +7,7 @@
 # Порядок впливає лише на журнал, не на результат.
 TM_APPS=(
     bat eza fzf ghostty kitty luciole mc nvim
-    starship opencode superfile wezterm yazi zsh
+    starship superfile wezterm yazi zsh
 )
 
 # Повертає назву виконуваної команди для додатка
@@ -36,6 +36,7 @@ tm_app_config_dir() {
         eza) printf '%s\n' "${EZA_CONFIG_DIR:-$TM_CONFIG_HOME/eza}" ;;
         kitty) printf '%s\n' "${KITTY_CONFIG_DIRECTORY:-$TM_CONFIG_HOME/kitty}" ;;
         starship) printf '%s\n' "$(dirname -- "${STARSHIP_CONFIG:-$TM_CONFIG_HOME/starship/starship.toml}")" ;;
+        zsh) printf '%s\n' "${ZSH_CONFIG_DIR:-$TM_CONFIG_HOME/zsh}" ;;
         *) printf '%s/%s\n' "$TM_CONFIG_HOME" "$1" ;;
     esac
 }
@@ -55,7 +56,6 @@ tm_app_config_file() {
         mc) printf '%s/ini\n' "$dir" ;;
         nvim) printf '%s/init.lua\n' "$dir" ;;
         starship) printf '%s\n' "${STARSHIP_CONFIG:-$dir/starship.toml}" ;;
-        opencode) printf '%s/cli.json\n' "$dir" ;;
         superfile) printf '%s/config.toml\n' "$dir" ;;
         wezterm) printf '%s/wezterm.lua\n' "$dir" ;;
         yazi) printf '%s/theme.toml\n' "$dir" ;;

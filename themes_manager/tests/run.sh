@@ -143,12 +143,10 @@ local keep_bufferline = true'
 put "$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua" 'local palette = {
   fg = "#ffffff",
 }'
-put "$XDG_CONFIG_HOME/opencode/cli.json" '{"theme":{"name":"old","mode":"dark","other":1}}'
 put "$XDG_CONFIG_HOME/mc/ini" '[Midnight-Commander]
 skin=old'
 put "$XDG_CONFIG_HOME/luciole/colors.toml" '# luciole'
 put "$XDG_CONFIG_HOME/wezterm/wezterm.lua" 'return {}'
-put "$XDG_CONFIG_HOME/opencode/opencode.json" '{}'
 
 cp -- "$XDG_CONFIG_HOME/kitty/kitty.conf" "$TMP/kitty.orig"
 kitty_hash() { sha256sum "$XDG_CONFIG_HOME/kitty/kitty.conf" | awk '{print $1}'; }
@@ -238,26 +236,29 @@ else
     bad "starship: палітра замінена некоректно"
 fi
 
-# --- 12. zsh: source colors.zsh і без ZSH_NORDIC_* -----------
+# --- 12. zsh: source colors.zsh до індикаторів і без ZSH_NORDIC_* ---
 zsh="$XDG_CONFIG_HOME/zsh/plugins.zsh"
-if grep -qF '/colors.zsh"' "$zsh" &&
+zsh_source_line="$(grep -nF '/colors.zsh"' "$zsh" | head -n 1 | cut -d: -f1)"
+zsh_indicator_line="$(grep -nF 'MODE_INDICATOR_VIINS=' "$zsh" | head -n 1 | cut -d: -f1)"
+if [ -n "$zsh_source_line" ] && [ -n "$zsh_indicator_line" ] &&
+    [ "$zsh_source_line" -lt "$zsh_indicator_line" ] &&
     ! grep -qF 'typeset -g ZSH_NORDIC_' "$zsh" &&
     grep -qF '[INSERT]' "$zsh"; then
-    ok "zsh: source colors.zsh коректний, старі змінні прибрано"
+    ok "zsh: source colors.zsh стоїть до індикаторів, старі змінні прибрано"
 else
-    bad "zsh: згенерований source некоректний"
+    bad "zsh: джерело кольорів або порядок індикаторів некоректні"
 fi
 
-# --- 13. opencode: mode з палітри, інші ключі збережені ------
-if command -v jq >/dev/null 2>&1; then
-    if jq -e '.theme.mode == "dark" and .theme.other == 1 and .theme.name == "themes-manager-nord"' \
-        "$XDG_CONFIG_HOME/opencode/cli.json" >/dev/null 2>&1; then
-        ok "opencode: mode і решта полів theme збережені"
-    else
-        bad "opencode: theme оновлено некоректно"
-    fi
+# --- 13. opencode прибрано зі списку додатків ----------------
+if (
+    . "$ROOT/lib/common.sh"
+    . "$ROOT/lib/palette.sh"
+    . "$ROOT/lib/detect.sh"
+    ! tm_is_known_app opencode
+); then
+    ok "opencode: інтеграцію теми прибрано"
 else
-    skip "opencode: jq відсутній"
+    bad "opencode: досі відомий додаток"
 fi
 
 # --- 14. Повторний apply не змінює файли ---------------------
@@ -497,6 +498,26 @@ if (
     ok "tm_toml_set змінює ключ лише у своїй секції"
 else
     bad "tm_toml_set змінив не той ключ"
+fi
+
+# --- 30. zsh із власним ZSH_CONFIG_DIR і старим блоком унизу ----
+custom_zsh="$TMP/custom-zsh"
+put "$custom_zsh/.zshrc" 'source "$ZSH_CONFIG_DIR/plugins.zsh"'
+put "$custom_zsh/plugins.zsh" "    MODE_INDICATOR_VIINS=\"[I]\"
+# >>> themes_manager >>>
+source \"\${ZSH_CONFIG_DIR:-/old}/colors.zsh\"
+# <<< themes_manager <<<"
+ZSH_CONFIG_DIR="$custom_zsh" "$ROOT/theme.sh" apply nord --only zsh \
+    --no-reload --no-backup >/dev/null 2>&1
+custom_source_line="$(grep -nF '/colors.zsh"' "$custom_zsh/plugins.zsh" 2>/dev/null | head -n 1 | cut -d: -f1)"
+custom_indicator_line="$(grep -nF 'MODE_INDICATOR_VIINS=' "$custom_zsh/plugins.zsh" 2>/dev/null | head -n 1 | cut -d: -f1)"
+if [ -f "$custom_zsh/colors.zsh" ] &&
+    [ -n "$custom_source_line" ] && [ -n "$custom_indicator_line" ] &&
+    [ "$custom_source_line" -lt "$custom_indicator_line" ] &&
+    grep -qF "source \"\${ZSH_CONFIG_DIR:-$custom_zsh}/colors.zsh\"" "$custom_zsh/plugins.zsh"; then
+    ok "zsh: ZSH_CONFIG_DIR враховано, старий блок перенесено вище індикаторів"
+else
+    bad "zsh: ZSH_CONFIG_DIR або перенесення блоку не працює"
 fi
 
 # --- Підсумок ------------------------------------------------

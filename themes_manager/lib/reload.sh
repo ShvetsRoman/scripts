@@ -37,7 +37,7 @@ tm_reload_app() {
         fzf | zsh | starship)
             tm_info "$app: зміни діятимуть у новому shell"
             ;;
-        nvim | mc | yazi | superfile | luciole | opencode)
+        nvim | mc | yazi | superfile | luciole)
             tm_info "$app: потрібен перезапуск"
             ;;
         bat)
