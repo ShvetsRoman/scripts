@@ -242,9 +242,11 @@ zsh_source_line="$(grep -nF '/colors.zsh"' "$zsh" | head -n 1 | cut -d: -f1)"
 zsh_indicator_line="$(grep -nF 'MODE_INDICATOR_VIINS=' "$zsh" | head -n 1 | cut -d: -f1)"
 if [ -n "$zsh_source_line" ] && [ -n "$zsh_indicator_line" ] &&
     [ "$zsh_source_line" -lt "$zsh_indicator_line" ] &&
+    grep -qF 'source "${ZSH_CONFIG_DIR:-${0:A:h}}/colors.zsh"' "$zsh" &&
+    ! grep -qE 'source "[^"]*(/home/|/Users/|/root/|/tmp/)' "$zsh" &&
     ! grep -qF 'typeset -g ZSH_NORDIC_' "$zsh" &&
     grep -qF '[INSERT]' "$zsh"; then
-    ok "zsh: source colors.zsh стоїть до індикаторів, старі змінні прибрано"
+    ok "zsh: source colors.zsh до індикаторів і без абсолютного шляху"
 else
     bad "zsh: джерело кольорів або порядок індикаторів некоректні"
 fi
@@ -505,7 +507,7 @@ custom_zsh="$TMP/custom-zsh"
 put "$custom_zsh/.zshrc" 'source "$ZSH_CONFIG_DIR/plugins.zsh"'
 put "$custom_zsh/plugins.zsh" "    MODE_INDICATOR_VIINS=\"[I]\"
 # >>> themes_manager >>>
-source \"\${ZSH_CONFIG_DIR:-/old}/colors.zsh\"
+source \"old/colors.zsh\"
 # <<< themes_manager <<<"
 ZSH_CONFIG_DIR="$custom_zsh" "$ROOT/theme.sh" apply nord --only zsh \
     --no-reload --no-backup >/dev/null 2>&1
@@ -514,10 +516,11 @@ custom_indicator_line="$(grep -nF 'MODE_INDICATOR_VIINS=' "$custom_zsh/plugins.z
 if [ -f "$custom_zsh/colors.zsh" ] &&
     [ -n "$custom_source_line" ] && [ -n "$custom_indicator_line" ] &&
     [ "$custom_source_line" -lt "$custom_indicator_line" ] &&
-    grep -qF "source \"\${ZSH_CONFIG_DIR:-$custom_zsh}/colors.zsh\"" "$custom_zsh/plugins.zsh"; then
-    ok "zsh: ZSH_CONFIG_DIR враховано, старий блок перенесено вище індикаторів"
+    grep -qF 'source "${ZSH_CONFIG_DIR:-${0:A:h}}/colors.zsh"' "$custom_zsh/plugins.zsh" &&
+    ! grep -qF "$custom_zsh" "$custom_zsh/plugins.zsh"; then
+    ok "zsh: ZSH_CONFIG_DIR враховано, блок перенесено, шлях відносний"
 else
-    bad "zsh: ZSH_CONFIG_DIR або перенесення блоку не працює"
+    bad "zsh: ZSH_CONFIG_DIR, перенесення блоку або відносний шлях не працює"
 fi
 
 # --- Підсумок ------------------------------------------------

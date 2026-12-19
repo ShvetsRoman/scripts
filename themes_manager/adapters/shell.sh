@@ -254,9 +254,9 @@ tm_apply_zsh() {
     content="$(awk '/^[[:space:]]*typeset -g ZSH_NORDIC_/ { next } { print }' "$plugins")"
     tm_write_file "$plugins" "$content" zsh || return 1
 
-    # Абсолютний шлях, але з повагою до ZSH_CONFIG_DIR, якщо він є.
-    # Блок має бути до індикаторів, щоб змінні вже були визначені.
-    source_line="source \"\${ZSH_CONFIG_DIR:-$dir}/$colors_name\""
+    # Шлях відносний до самого plugins.zsh (із повагою до ZSH_CONFIG_DIR),
+    # щоб згенерований конфіг був переносимим між машинами.
+    source_line="source \"\${ZSH_CONFIG_DIR:-\${0:A:h}}/$colors_name\""
     tm_zsh_upsert_source "$plugins" "$begin" "$end" "$source_line" || return 1
 
     # Індикатори режимів оновлюються, лише якщо вони є в конфігу.
