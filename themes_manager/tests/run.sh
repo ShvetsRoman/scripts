@@ -96,6 +96,21 @@ for tpl in $(find "$ROOT/templates" -type f | sort); do
     done
 done
 
+# --- 3a. nvim: vim.o.background відповідає THEME_MODE -------
+if (
+    . "$ROOT/lib/common.sh"
+    . "$ROOT/lib/palette.sh"
+    for theme in nord mcmojave-dark mcmojave-light; do
+        tm_palette_load "$theme" >/dev/null 2>&1 || exit 1
+        out="$(tm_render_string "$ROOT/templates/nvim/colors.lua")" || exit 1
+        grep -qxF "vim.o.background = \"$TM_THEME_MODE\"" <<<"$out" || exit 1
+    done
+); then
+    ok "nvim: vim.o.background відповідає THEME_MODE"
+else
+    bad "nvim: vim.o.background не відповідає THEME_MODE"
+fi
+
 # --- 4. doctor запускається ----------------------------------
 if "$ROOT/theme.sh" doctor >/dev/null 2>&1; then
     ok "doctor завершився успішно"
@@ -249,6 +264,18 @@ if [ -n "$zsh_source_line" ] && [ -n "$zsh_indicator_line" ] &&
     ok "zsh: source colors.zsh до індикаторів і без абсолютного шляху"
 else
     bad "zsh: джерело кольорів або порядок індикаторів некоректні"
+fi
+
+# --- 12a. zsh: ZSH_TM_* як ANSI-індекси для живої палітри ----
+zsh_colors="$XDG_CONFIG_HOME/zsh/colors.zsh"
+if [ -f "$zsh_colors" ] &&
+    [ "$(grep -cE "^typeset -g ZSH_TM_[A-Z_]+='([0-9]|1[0-5])'$" "$zsh_colors")" -eq 12 ] &&
+    ! grep -qE "^typeset -g ZSH_TM_[A-Z_]+='#" "$zsh_colors" &&
+    grep -qF "typeset -g ZSH_TM_GREEN='2'" "$zsh_colors" &&
+    grep -qF "typeset -g ZSH_TM_GRAY='8'" "$zsh_colors"; then
+    ok "zsh: ZSH_TM_* задано ANSI-індексами (оновлюються разом із палітрою термінала)"
+else
+    bad "zsh: colors.zsh містить hex або неочікувані значення ZSH_TM_*"
 fi
 
 # --- 13. opencode прибрано зі списку додатків ----------------

@@ -10,7 +10,7 @@ if vim.fn.exists("syntax_on") == 1 then
 	vim.cmd("syntax reset")
 end
 
-vim.o.background = "dark"
+vim.o.background = "@THEME_MODE@"
 vim.g.colors_name = "themes-manager-@THEME_SLUG@"
 
 -- ------------------------------------------------------------
