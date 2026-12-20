@@ -146,7 +146,7 @@ put "$BAT_CONFIG_DIR/config" '--theme="old"'
 put "$EZA_CONFIG_DIR/theme.yml" 'theme: old'
 put "$XDG_CONFIG_HOME/fzf/fzf.zsh" '# fzf'
 put "$XDG_CONFIG_HOME/nvim/init.lua" 'require("config.palette")'
-put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/ui.lua" 'local colors = {
+put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/lualine.lua" 'local colors = {
   fg = "#D8DEE9",
   bg = "#3B4252",
 }
@@ -155,7 +155,7 @@ put "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua" 'local colors = {
   accent = "#88C0D0",
 }
 local keep_bufferline = true'
-put "$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua" 'local palette = {
+put "$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua" 'local palette = {
   fg = "#ffffff",
 }'
 put "$XDG_CONFIG_HOME/mc/ini" '[Midnight-Commander]
@@ -200,7 +200,7 @@ else
 fi
 
 # --- 9. nvim: таблиця замінена, решта файлу збережена --------
-ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/ui.lua"
+ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/lualine.lua"
 if grep -qF 'local colors = require("config.palette")' "$ui" &&
     grep -qF 'local keep_me = true' "$ui" &&
     ! grep -qF '#D8DEE9' "$ui"; then
@@ -224,11 +224,11 @@ else
     bad "nvim: створено застарілий plugins/colorscheme.lua"
 fi
 
-fa="$XDG_CONFIG_HOME/nvim/lua/config/float_appearance.lua"
+fa="$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua"
 if grep -qF 'local palette = require("config.palette")' "$fa"; then
-    ok "nvim: float_appearance оновлено"
+    ok "nvim: highlights оновлено"
 else
-    bad "nvim: float_appearance не оновлено"
+    bad "nvim: highlights не оновлено"
 fi
 
 # --- 10. yazi: dark лише в [flavor] --------------------------

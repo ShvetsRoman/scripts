@@ -18,14 +18,14 @@ tm_nvim_replace_table() {
 # замінює локальні таблиці кольорів на require("config.palette")
 # і підключає тему в init.lua.
 # Підтримуються обидві структури плагінів:
-#   нова — lua/plugins/ui/ui.lua, lua/plugins/ui/bufferline.lua;
+#   нова — lua/plugins/ui/lualine.lua, lua/plugins/ui/bufferline.lua;
 #   стара — lua/plugins/ui.lua, lua/plugins/bufferline.lua.
 # Прозорість регулюється vim.g.transparent_background в options.lua.
 tm_apply_nvim() {
     local dir slug begin end file
     local palette_template colors_template palette_file colors_file
-    local init_file float_file
-    local ui_new ui_old bufferline_new bufferline_old
+    local init_file highlights_file
+    local lualine_new ui_old bufferline_new bufferline_old
 
     # Каталог конфігу Neovim і маркери його блоку в init.lua.
     dir="$(tm_app_config_dir nvim)"
@@ -43,11 +43,11 @@ tm_apply_nvim() {
     colors_template="$TM_TEMPLATE_DIR/nvim/colors.lua"
     palette_file="$dir/lua/config/palette.lua"
     colors_file="$dir/colors/$slug.lua"
-    # Файл із плаваючим вікном і головний init.lua.
-    float_file="$dir/lua/config/float_appearance.lua"
+    # Файл із підсвічуванням плаваючих вікон і головний init.lua.
+    highlights_file="$dir/lua/config/highlights.lua"
     init_file="$dir/init.lua"
     # Файли конфігурації плагінів: нова й стара структури.
-    ui_new="$dir/lua/plugins/ui/ui.lua"
+    lualine_new="$dir/lua/plugins/ui/lualine.lua"
     ui_old="$dir/lua/plugins/ui.lua"
     bufferline_new="$dir/lua/plugins/ui/bufferline.lua"
     bufferline_old="$dir/lua/plugins/bufferline.lua"
@@ -55,12 +55,12 @@ tm_apply_nvim() {
     tm_render "$palette_template" "$palette_file" nvim || return 1
     tm_render "$colors_template" "$colors_file" nvim || return 1
 
-    if [ -f "$float_file" ]; then
-        tm_nvim_replace_table "$float_file" \
+    if [ -f "$highlights_file" ]; then
+        tm_nvim_replace_table "$highlights_file" \
             '^local palette = [{]' 'local palette = require("config.palette")' || return 1
     fi
 
-    for file in "$ui_new" "$ui_old"; do
+    for file in "$lualine_new" "$ui_old"; do
         [ -f "$file" ] || continue
         tm_nvim_replace_table "$file" \
             '^local colors = [{]' 'local colors = require("config.palette")' || return 1

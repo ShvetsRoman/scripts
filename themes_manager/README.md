@@ -215,7 +215,7 @@ ACCENT="#88C0D0"
 - **wezterm** — генерується `colors.lua`; `appearance.lua` за потреби
   переводиться на `require("colors")`. Перезавантаження — автоматичне.
 - **nvim** — генеруються `lua/config/palette.lua`, `colors/themes-manager-<slug>.lua`
-  і блок у `init.lua`; таблиці кольорів у `lua/plugins/ui/ui.lua` та
+  і блок у `init.lua`; таблиці кольорів у `lua/plugins/ui/lualine.lua` та
   `lua/plugins/ui/bufferline.lua` (або в старій плоскій структурі `lua/plugins/`)
   переводяться на `require("config.palette")`. Потрібен перезапуск Neovim.
 - **bat** — після генерації `.tmTheme` виконується `bat cache --build`.
