@@ -215,9 +215,11 @@ ACCENT="#88C0D0"
 - **wezterm** — генерується `colors.lua`; `appearance.lua` за потреби
   переводиться на `require("colors")`. Перезавантаження — автоматичне.
 - **nvim** — генеруються `lua/config/palette.lua`, `colors/themes-manager-<slug>.lua`
-  і блок у `init.lua`; таблиці кольорів у `lua/plugins/ui/lualine.lua` та
-  `lua/plugins/ui/bufferline.lua` (або в старій плоскій структурі `lua/plugins/`)
-  переводяться на `require("config.palette")`. Потрібен перезапуск Neovim.
+  і блок у `init.lua`. Рукописні файли конфігурації (наприклад
+  `lua/config/highlights.lua`, `lua/plugins/ui/lualine.lua`,
+  `lua/plugins/ui/bufferline.lua`) генератор не змінює — вони самі
+  підключають палітру через `require("config.palette")`. Потрібен
+  перезапуск Neovim.
 - **bat** — після генерації `.tmTheme` виконується `bat cache --build`.
 - **mc** — працює зі скінами без hex; використовується найближчий колір.
 - **zsh** — оновлюються кольори та індикатори режимів у `plugins.zsh`;
@@ -290,6 +292,7 @@ bash tests/run.sh
 - рендер усіх шаблонів без незамінених `@KEY@`;
 - marker-блоки, їх ідемпотентність і відмова від незакритого маркера;
 - заміну Lua-таблиць, зокрема з вкладеними дужками;
+- nvim: генерацію `palette.lua` і теми без зміни рукописних файлів;
 - повний цикл `apply` → `apply` → `restore` для kitty;
 - пропуск відсутніх додатків;
 - `--only` не змінює `.current`;

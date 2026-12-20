@@ -158,6 +158,9 @@ local keep_bufferline = true'
 put "$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua" 'local palette = {
   fg = "#ffffff",
 }'
+cp -- "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/lualine.lua" "$TMP/nvim-lualine.orig"
+cp -- "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua" "$TMP/nvim-bufferline.orig"
+cp -- "$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua" "$TMP/nvim-highlights.orig"
 put "$XDG_CONFIG_HOME/mc/ini" '[Midnight-Commander]
 skin=old'
 put "$XDG_CONFIG_HOME/luciole/colors.toml" '# luciole'
@@ -199,36 +202,34 @@ else
     bad "ghostty: theme не оновлено"
 fi
 
-# --- 9. nvim: таблиця замінена, решта файлу збережена --------
-ui="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/lualine.lua"
-if grep -qF 'local colors = require("config.palette")' "$ui" &&
-    grep -qF 'local keep_me = true' "$ui" &&
-    ! grep -qF '#D8DEE9' "$ui"; then
-    ok "nvim: Lua-таблиця замінена, хвіст файлу збережено"
+# --- 9. nvim: палітра генерується, рукописні файли не змінюються ---
+if cmp -s "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/lualine.lua" "$TMP/nvim-lualine.orig" &&
+    cmp -s "$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua" "$TMP/nvim-bufferline.orig" &&
+    cmp -s "$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua" "$TMP/nvim-highlights.orig"; then
+    ok "nvim: рукописні файли не змінено"
 else
-    bad "nvim: заміна Lua-таблиці некоректна"
+    bad "nvim: генератор змінив рукописні файли"
 fi
 
-bufferline="$XDG_CONFIG_HOME/nvim/lua/plugins/ui/bufferline.lua"
-if grep -qF 'local colors = require("config.palette")' "$bufferline" &&
-    grep -qF 'local keep_bufferline = true' "$bufferline" &&
-    ! grep -qF '#88C0D0' "$bufferline"; then
-    ok "nvim: bufferline у новій структурі оновлено"
+if grep -qF 'Тема: Nord' "$XDG_CONFIG_HOME/nvim/lua/config/palette.lua" &&
+    grep -qF 'vim.g.colors_name = "themes-manager-nord"' \
+        "$XDG_CONFIG_HOME/nvim/colors/themes-manager-nord.lua"; then
+    ok "nvim: palette.lua і colors/themes-manager-nord.lua згенеровано"
 else
-    bad "nvim: bufferline у новій структурі не оновлено"
+    bad "nvim: згенеровані файли палітри відсутні або некоректні"
+fi
+
+if grep -qF -- '-- >>> themes_manager >>>' "$XDG_CONFIG_HOME/nvim/init.lua" &&
+    grep -qF 'vim.cmd.colorscheme("themes-manager-nord")' "$XDG_CONFIG_HOME/nvim/init.lua"; then
+    ok "nvim: тему підключено в init.lua"
+else
+    bad "nvim: блок теми в init.lua відсутній"
 fi
 
 if [ ! -e "$XDG_CONFIG_HOME/nvim/lua/plugins/colorscheme.lua" ]; then
     ok "nvim: застарілий plugins/colorscheme.lua не створюється"
 else
     bad "nvim: створено застарілий plugins/colorscheme.lua"
-fi
-
-fa="$XDG_CONFIG_HOME/nvim/lua/config/highlights.lua"
-if grep -qF 'local palette = require("config.palette")' "$fa"; then
-    ok "nvim: highlights оновлено"
-else
-    bad "nvim: highlights не оновлено"
 fi
 
 # --- 10. yazi: dark лише в [flavor] --------------------------
